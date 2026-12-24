@@ -1,17 +1,39 @@
-<img src="assets/icon.png" width="76" alt="">
+<div align="center">
 
-# TokStrata
+<img src="assets/icon.png" width="128" alt="TokStrata">
 
-English | [简体中文](README.zh-CN.md)
+<h1>TokStrata</h1>
 
-See where your AI coding tokens went. TokStrata reads the usage logs that Claude Code, Codex, Antigravity, WorkBuddy and other tools already keep on your computer, and puts them on one timeline. Your usage data never leaves your computer.
+<p><strong>See where your AI coding tokens went, layer by layer.</strong></p>
+
+<p>Claude Code, Codex, Antigravity, WorkBuddy and more, on one timeline.<br>Your usage data never leaves your computer.</p>
+
+<p>
+<a href="#install"><img src="https://img.shields.io/badge/Windows%2011-x64-4a90e8?style=flat-square&labelColor=20282d" alt="Windows 11: x64"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-17a592?style=flat-square&labelColor=20282d" alt="License: MIT"></a>
+<a href="#privacy"><img src="https://img.shields.io/badge/Telemetry-none-e0713c?style=flat-square&labelColor=20282d" alt="Telemetry: none"></a>
+</p>
+
+<p>
+<a href="https://github.com/L1qunqimg/tokstrata/releases">Download</a> ·
+<a href="#what-it-answers">Features</a> ·
+<a href="#supported-tools">Supported tools</a> ·
+<a href="#privacy">Privacy</a> ·
+<a href="#how-it-works">How it works</a>
+</p>
+
+<p>English | <a href="README.zh-CN.md">简体中文</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/overview-dark.png">
   <img src="docs/images/en/overview-light.png" alt="TokStrata window: a timeline on top, limits for three tools below it, then a stacked usage chart and rankings by tool, model, project and session">
 </picture>
 
-Screenshots on this page use sample data.
+<sub>Screenshots on this page use sample data.</sub>
+
+</div>
+
+Your coding tools already keep usage logs on your computer. TokStrata reads them and puts months of history in one window: what you used, what it would cost at API prices, and how much of each limit is left.
 
 ## What it answers
 

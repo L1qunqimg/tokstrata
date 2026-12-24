@@ -1,17 +1,39 @@
-<img src="assets/icon.png" width="76" alt="">
+<div align="center">
 
-# TokStrata
+<img src="assets/icon.png" width="128" alt="TokStrata">
 
-[English](README.md) | 简体中文
+<h1>TokStrata</h1>
 
-看清 AI 编程工具的 token 都用在哪了。Claude Code、Codex、Antigravity、WorkBuddy 等工具本来就会在你的电脑上记用量日志，TokStrata 把它们读出来，放到同一条时间轴上。用量数据不会离开你的电脑。
+<p><strong>AI 编程用掉的 token，一层一层看清楚。</strong></p>
+
+<p>Claude Code、Codex、Antigravity、WorkBuddy 等工具的用量，都在同一条时间轴上。<br>用量数据不会离开你的电脑。</p>
+
+<p>
+<a href="#安装"><img src="https://img.shields.io/badge/Windows%2011-x64-4a90e8?style=flat-square&labelColor=20282d" alt="Windows 11: x64"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-MIT-17a592?style=flat-square&labelColor=20282d" alt="协议: MIT"></a>
+<a href="#隐私"><img src="https://img.shields.io/badge/%E9%81%A5%E6%B5%8B-%E6%97%A0-e0713c?style=flat-square&labelColor=20282d" alt="遥测: 无"></a>
+</p>
+
+<p>
+<a href="https://github.com/L1qunqimg/tokstrata/releases">下载</a> ·
+<a href="#能回答什么问题">功能</a> ·
+<a href="#支持的工具">支持的工具</a> ·
+<a href="#隐私">隐私</a> ·
+<a href="#工作原理">工作原理</a>
+</p>
+
+<p><a href="README.md">English</a> | 简体中文</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-CN/overview-dark.png">
   <img src="docs/images/zh-CN/overview-light.png" alt="TokStrata 主窗口：上面是时间轴，下面依次是三个工具的额度、堆叠用量图，以及工具、模型、项目和会话的排行">
 </picture>
 
-本页截图都是示例数据。
+<sub>本页截图都是示例数据。</sub>
+
+</div>
+
+这些工具本来就会在你的电脑上记用量日志。TokStrata 把日志读出来，几个月的历史放进一个窗口：用了多少，按 API 价要花多少钱，额度还剩多少。
 
 ## 能回答什么问题
 
