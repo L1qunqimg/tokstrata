@@ -22,6 +22,8 @@ function monthForecast({ data, state, format }, current) {
   const first = data.monthStart();
   if (state.to !== data.today || state.from !== first || !current) return '';
   const elapsed = (data.now - data.date(first)) / DAY;
+  // 1 号当天样本太少，乘出来的数没有意义。
+  if (elapsed < 1) return '';
   return `<br>${t('summary.forecast', format((current / elapsed) * (data.monthStart(1) - first)))}`;
 }
 

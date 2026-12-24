@@ -61,6 +61,9 @@ export class Data {
   /** 会话自己，加上它派出去的子代理。 */
   family(k) { return [k, ...this.sessions.flatMap(({ root }, i) => (root === k ? [i] : []))]; }
 
+  /** 读逐轮明细要用的日志编号：自己的在最前面，后面是续写的文件和子代理。 */
+  logs(k) { return this.family(k).flatMap((i) => [this.sessions[i].id, ...this.sessions[i].parts]); }
+
   /** 每次刷新后序号会变，筛选条件用这个稳定的键保存；它和界面语言无关。 */
   key(dim, k) {
     if (dim === 'tool') return this.tools[k].id;

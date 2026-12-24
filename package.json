@@ -1,7 +1,7 @@
 {
   "name": "tokstrata",
   "productName": "TokStrata",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local token usage dashboard for AI coding tools: timeline, limits, models, projects and sessions in one linked view.",
   "author": "L1qunqimg",
   "license": "MIT",
@@ -29,7 +29,7 @@
     "electronLanguages": ["en-US", "zh-CN"],
     "npmRebuild": false,
     "win": { "icon": "assets/icon.ico", "target": ["nsis", "portable"] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "artifactName": "TokStrata-${version}-setup.${ext}" },
-    "portable": { "artifactName": "TokStrata-${version}-portable.${ext}" }
+    "nsis": { "oneClick": false, "differentialPackage": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "artifactName": "TokStrata-${version}-setup.${ext}" },
+    "portable": { "unpackDirName": true, "artifactName": "TokStrata-${version}-portable.${ext}" }
   }
 }

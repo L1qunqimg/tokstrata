@@ -16,6 +16,12 @@ export function modelId(model, rules = []) {
   return rules.find(({ pattern }) => pattern.test(raw) || pattern.test(name))?.to ?? name;
 }
 
+/**
+ * 同一个会话的用量记在同一个键下。Codex 的编号是日志文件名，一个会话可能续写成好几个文件，
+ * 名字里的第一个 UUID 不变，后面再多带一个；其他工具的编号本来就是一个会话一个。
+ */
+export const sessionKey = (id) => /^rollout-.*?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/i.exec(id)?.[1] ?? id;
+
 /** Claude 桌面版给“无文件夹”聊天建的临时目录。 */
 export const isScratch = (value) => /[\\/]claude-data[\\/].*scratch/i.test(value);
 

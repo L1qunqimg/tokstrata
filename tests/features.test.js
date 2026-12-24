@@ -1,11 +1,11 @@
 // 导入旧数据、订阅回本、托盘文字、设置项。
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { importData } from '../src/core/import.js';
-import { zonePaths } from '../src/core/paths.js';
+import { PROJECT_ROOT, zonePaths } from '../src/core/paths.js';
 import { limitLines } from '../src/core/quota/brief.js';
 import { mergeSettings } from '../src/core/settings.js';
 import { Store } from '../src/core/store.js';
@@ -22,8 +22,8 @@ describe('导入旧数据', () => {
     const dir = tempDir();
     const store = new Store(zonePaths(dir, zone).database);
     for (const [day, input] of Object.entries(days)) {
-      store.replaceDay(day, [row({ input })], { detailed: true, sourceTokens: input + 90 });
-      store.putHours([{ day, hour: 9, tool: 'claude', tokens: input, cost: 0 }]);
+      store.putUsage(day, [row({ input })]);
+      store.putHours(day, 'claude', [{ hour: 9, tokens: input, cost: 0 }]);
     }
     store.putSessions(Object.entries(titles).map(([id, title]) => ({ client: 'claude', id, title, project: 'D:/blog' })));
     store.close();
@@ -48,7 +48,7 @@ describe('导入旧数据', () => {
     const project = tempDir();
     mkdirSync(path.join(project, 'data'));
     const store = new Store(zonePaths(path.join(project, 'data'), 'UTC').database);
-    store.replaceDay('2026-10-01', [row()], { detailed: true, sourceTokens: 100 });
+    store.putUsage('2026-10-01', [row()]);
     store.close();
     mkdirSync(path.join(project, 'data', 'imported', 'cursor-cache'), { recursive: true });
     writeFileSync(path.join(project, 'data', 'imported', 'cursor-cache', 'usage.json'), '{}');
@@ -133,6 +133,10 @@ describe('托盘里的额度', () => {
     const quotas = { antigravity: { status: 'ok', windows: [window('antigravity', '5h', 20, 'gemini'), window('antigravity', '5h', 50, 'other')] } };
     assert.deepEqual(limitLines(quotas, now), ['Antigravity Gemini：5 小时剩 80%', 'Antigravity Claude/GPT：5 小时剩 50%']);
   });
+});
+
+it('免安装版每次启动解压到自己的文件夹，否则再开一次会删掉正在运行那份的文件', () => {
+  assert.equal(JSON.parse(readFileSync(path.join(PROJECT_ROOT, 'package.json'), 'utf8')).build.portable.unpackDirName, true);
 });
 
 it('新增的设置也只接受合法的值', () => {

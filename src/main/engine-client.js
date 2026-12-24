@@ -33,6 +33,7 @@ export function startEngine({ dataDir, zone }, on) {
 
   return {
     zone,
+    get dead() { return dead !== null; },
     call(action, detail) {
       if (dead) return Promise.reject(dead);
       return new Promise((resolve, reject) => {

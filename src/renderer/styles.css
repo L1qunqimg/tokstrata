@@ -35,7 +35,7 @@ body.mac header { padding-left: 84px; }
 header h1 { font: 600 16px/1 Bahnschrift, "Segoe UI Variable Display", system-ui, sans-serif; }
 .seg { display: flex; gap: 2px; flex: none; }
 .seg button, .act { padding: 5px 11px; border-radius: 5px; color: var(--ink-2); white-space: nowrap; }
-.seg button:hover, .act:hover:enabled { background: var(--press); }
+.seg button:hover:enabled, .act:hover:enabled { background: var(--press); }
 .seg [aria-pressed="true"] { background: var(--pick); color: var(--ink); font-weight: 600; }
 .act.line { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); flex: none; }
 .acts { display: flex; flex: none; margin: 0 -6px; }
@@ -43,6 +43,12 @@ header h1 { font: 600 16px/1 Bahnschrift, "Segoe UI Variable Display", system-ui
 .span .act { padding: 2px 9px 4px; font-size: 17px; line-height: 20px; }
 /* 放不下时先缩短状态文字，按钮不能被挤到系统的窗口按钮下面 */
 #state { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
+/* 每块写明在第几行。额度条可能是空的，靠自动排列的话，下面的内容会整体往上挪一行 */
+#over { grid-row: 2; }
+#quota { grid-row: 3; }
+.mid { grid-row: 4; }
+.low { grid-row: 5; }
 
 /* 时间轴 */
 #over { background: var(--chrome); padding: 0 20px; border-bottom: 1px solid var(--line); touch-action: none; user-select: none; cursor: crosshair; }

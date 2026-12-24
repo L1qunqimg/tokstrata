@@ -18,14 +18,20 @@ export function runsOutAt({ used, start, end }, now) {
 
 const when = (data, time, now) => t('quota.when', data.indexOf(data.wall(time)) === data.indexOf(data.wall(now)), data.wall(time));
 
-function officialRow(data, window, now, source) {
+/** 同一个工具有几组额度时都写上组名，免得没写名字的那组被当成总计。只有 Gemini 一组时不用写。 */
+function officialRows(data, live, now, source) {
+  const several = new Set(live.map((w) => w.group)).size > 1;
+  return live.map((w) => officialRow(data, w, now, source, w.group && (several || w.group !== 'gemini') ? t(`quota.group.${w.group}`) : '')).join('');
+}
+
+function officialRow(data, window, now, source, group) {
   const elapsed = Math.min(1, Math.max(0, (now - window.start) / (window.end - window.start)));
   const time = when(data, window.end, now);
   const early = runsOutAt(window, now);
   const forecast = elapsed > 0.05 ? t('quota.forecast', Math.round(window.used / elapsed)) : '';
   const hint = [t('quota.resets', time, duration(window.end - now)), forecast, source].filter(Boolean).join('\n');
   return `<div class="limit" title="${esc(hint)}">
-    <span>${window.group && window.group !== 'gemini' ? t(`quota.group.${window.group}`) : ''} ${t(`quota.kind.${window.kind}`)}</span>
+    <span>${group} ${t(`quota.kind.${window.kind}`)}</span>
     <div class="meter" role="meter" aria-label="${esc(t('quota.used', limitName(window)))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${window.used}"><i style="width:${window.used}%"></i><u style="left:${elapsed * 100}%"></u></div>
     <span class="num">${t('quota.left', 100 - window.used)}</span>
     ${early ? `<span class="num warn">${t('quota.early', when(data, early, now))}</span>` : `<span class="num dim">${t('quota.at', time)}</span>`}</div>`;
@@ -44,22 +50,22 @@ function estimateRow(data, window, now) {
 const note = (text) => `<p>${text}</p>`;
 
 const BODY = {
-  claude(data, { status, windows, estimate }, now) {
+  claude(data, { status, windows, asOf, estimate }, now) {
     const live = windows.filter((w) => w.end > now);
-    if (live.length) return live.map((w) => officialRow(data, w, now)).join('');
+    if (live.length) return officialRows(data, live, now, asOf ? t('quota.claudeNote', when(data, asOf, now)) : '');
     const guess = estimate && estimate.end > now ? estimateRow(data, estimate, now) : note(t('quota.idle'));
     // 只有打开了自动查询又没查到时，才需要说明原因。
     return guess + (['off', 'ok'].includes(status) ? '' : note(t(`quota.${status}`)));
   },
   antigravity(data, { status, windows, asOf }, now) {
     const live = windows.filter((w) => w.end > now);
-    if (live.length) return live.map((w) => officialRow(data, w, now, t('quota.antigravityNote', when(data, asOf, now)))).join('');
+    if (live.length) return officialRows(data, live, now, t('quota.antigravityNote', when(data, asOf, now)));
     return note(t(status === 'ok' ? 'quota.full' : `quota.antigravity.${status}`));
   },
   codex(data, { asOf, windows }, now) {
     if (!asOf) return note(t('quota.codex.none'));
     const live = windows.filter((w) => w.end > now);
-    return live.length ? live.map((w) => officialRow(data, w, now, t('quota.codexNote'))).join('') : note(t('quota.refreshed', data.wall(asOf)));
+    return live.length ? officialRows(data, live, now, t('quota.codexNote')) : note(t('quota.refreshed', data.wall(asOf)));
   }
 };
 

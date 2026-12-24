@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { takeNewer } from './cursor-cache.js';
 import { copyMissing } from './files.js';
 import { dataPaths, zoneFolder } from './paths.js';
 import { Store } from './store.js';
@@ -9,20 +10,26 @@ const refuse = (code) => Object.assign(new Error(code), { code });
 const CACHES = ['antigravity-cache', 'cursor-cache'];
 
 /**
- * 把 tokscale 的用量缓存放进来，各时区下次刷新时会用上。已有的文件不覆盖。返回新增的文件数。
+ * 把 tokscale 的用量缓存放进来，各时区下次刷新时会用上。已有的文件不覆盖，只有 Cursor 的会换成更新的那份。返回新增和换掉的文件数。
  * 要马上放进每个时区的 tokscale 目录，否则下次同步会少算这部分。
  */
 export function importCaches(from, dataDir) {
   const { imported, zones } = dataPaths(dataDir);
   let copied = 0;
   for (const name of CACHES) copied += copyMissing(path.join(from, name), path.join(imported, name));
-  for (const zone of existsSync(zones) ? readdirSync(zones) : []) copyMissing(imported, path.join(zones, zone, 'tokscale'));
+  const cursor = path.join(imported, 'cursor-cache');
+  copied += takeNewer(path.join(from, 'cursor-cache'), cursor);
+  for (const zone of existsSync(zones) ? readdirSync(zones) : []) {
+    const target = path.join(zones, zone, 'tokscale');
+    copyMissing(imported, target);
+    takeNewer(cursor, path.join(target, 'cursor-cache'));
+  }
   return copied;
 }
 
 /**
  * 把另一个数据目录里的历史并进来，用在从源码版换到安装版、或者换电脑的时候；也可以选 tokscale 的配置目录。
- * 每个时区逐天比较，哪边多留哪边，所以重复导入也不会多算。
+ * 每个时区里，每天每个工具哪边更全就用哪边的，所以重复导入也不会多算。
  * 返回当前时区补了几天、另外有几个时区也补了数据、带来了几个缓存文件。
  */
 export function importData(from, dataDir, zone) {

@@ -73,9 +73,11 @@ export class Tokscale {
   }
 }
 
-/** 并发执行，最多同时跑 limit 个。 */
+/** 并发执行，最多同时跑 limit 个。有一个出错就不再开始新的，等正在跑的都结束再报错，免得它们还在写的时候又开始下一轮。 */
 export async function pool(items, limit, work) {
   const queue = [...items];
-  const lane = async () => { while (queue.length) await work(queue.shift()); };
+  const errors = [];
+  const lane = async () => { while (queue.length && !errors.length) await work(queue.shift()).catch((error) => errors.push(error)); };
   await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, lane));
+  if (errors.length) throw errors[0];
 }

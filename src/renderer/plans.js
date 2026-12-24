@@ -14,7 +14,8 @@ export function payback(data, state, plans) {
     const tool = data.find('tool', id);
     const rows = data.rows.filter((r) => r[COL.tool] === tool);
     if (!rows.length) continue;
-    const first = data.date(Math.min(...rows.map((r) => r[COL.day])));
+    // rows 按日期排好了，第一行就是最早的。
+    const first = data.date(rows[0][COL.day]);
     const start = data.indexOf(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1));
     for (let day = Math.max(state.from, start); day <= state.to; day++) {
       const date = data.date(day);

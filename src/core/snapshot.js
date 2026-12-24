@@ -1,7 +1,7 @@
 import { parseRules } from '../shared/model-rules.js';
 import { toolName } from '../shared/tools.js';
 import { systemZone } from '../shared/zone.js';
-import { modelId, nameProjects, projectOf, toolId } from './normalize.js';
+import { modelId, nameProjects, projectOf, sessionKey, toolId } from './normalize.js';
 
 function indexer(create) {
   const map = new Map();
@@ -21,7 +21,7 @@ function rootOf(sessions, k) {
   let top = k;
   for (;;) {
     const { tool, parent } = sessions.list[top];
-    const next = parent ? sessions.find(`${tool}/${parent}`) : undefined;
+    const next = parent ? sessions.find(`${tool}/${sessionKey(parent)}`) : undefined;
     if (next === undefined) return top === k ? -1 : top;
     if (seen.has(next)) return -1;
     seen.add(next);
@@ -44,6 +44,7 @@ export function buildSnapshot(store, { now = Date.now(), home, zone = systemZone
   const offset = base ? dayNumber(base) : 0;
   const merged = new Map();
 
+  const used = [];
   for (const row of usage) {
     const tool = tools.at(toolId(row.client));
     const model = models.at(modelId(row.model, rules));
@@ -52,10 +53,20 @@ export function buildSnapshot(store, { now = Date.now(), home, zone = systemZone
     const project = projects.at(key);
     const entry = projects.list[project];
     if (row.project && path) { entry.path ||= path; entry.forms.add(row.project); }
-    const session = row.session
-      ? sessions.at(`${tool}/${row.session}`, { id: row.session, title: row.title ?? '', tool, project, parent: row.parent })
-      : -1;
-    if (session >= 0 && key && !projects.list[sessions.list[session].project].key) sessions.list[session].project = project;
+    const session = row.session ? sessions.at(`${tool}/${sessionKey(row.session)}`, { title: '', tool, project, parent: '', logs: new Set() }) : -1;
+    if (session >= 0) {
+      const entry = sessions.list[session];
+      entry.logs.add(row.session);
+      entry.title ||= row.title ?? '';
+      // parent 是派出它的会话编号。0.2.0 存的是日志文件名，还把续写的文件也记成了子代理，指向自己。
+      if (row.parent && sessionKey(row.parent) !== sessionKey(row.session)) entry.parent = row.parent;
+      if (key && !projects.list[entry.project].key) entry.project = project;
+    }
+    used.push({ row, tool, model, project, session });
+  }
+
+  // 会话归到哪个项目要全部看完才知道：续写的文件可能后来才有项目名，前面的用量也要跟着归过去。
+  for (const { row, tool, model, project, session } of used) {
     const cells = [dayNumber(row.day) - offset, tool, model, session < 0 ? project : sessions.list[session].project, session];
     const id = cells.join();
     const sum = merged.get(id) ?? merged.set(id, [...cells, 0, 0, 0, 0, 0, 0]).get(id);
@@ -77,7 +88,8 @@ export function buildSnapshot(store, { now = Date.now(), home, zone = systemZone
     tools: tools.list,
     models: models.list.map(({ name, forms }) => ({ name, forms: [...forms] })),
     projects: projects.list.map((p, i) => ({ ...names[i], path: p.path, forms: p.forms.size })),
-    sessions: sessions.list.map(({ parent, ...session }, k) => ({ ...session, root: rootOf(sessions, k) })),
+    // 文件名以开始时间开头，排在最前面的就是会话最早的那个。
+    sessions: sessions.list.map(({ parent, logs, ...session }, k) => { const [id, ...parts] = [...logs].sort(); return { id, ...session, parts, root: rootOf(sessions, k) }; }),
     rows: [...merged.values()],
     hours: [...hours.values()]
   };

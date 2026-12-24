@@ -14,8 +14,8 @@ export class Timeline {
     return this.turns.at(-1);
   }
 
-  /** 某个时刻正在进行的那一轮，用来放子代理的用量。 */
-  during(time) { return this.turns.findLast((turn) => turn.at <= time) ?? this.current; }
+  /** 某个时刻正在进行的那一轮，用来放子代理的用量。比第一轮还早（前面的日志没了）时算进第一轮。 */
+  during(time) { return this.turns.findLast((turn) => turn.at <= time) ?? this.turns[0] ?? this.current; }
 
   reply(at, usage, model, turn = this.current) {
     turn.at ??= at;

@@ -48,7 +48,7 @@ The files are not code-signed, so Windows may show a warning the first time. Sel
 
 The first launch scans your whole history. Totals usually appear within a minute, and session details fill in over the next few minutes. After that it only reads what is new.
 
-**Moving from the source version, or from another computer?** Go to Settings > Import older data and choose the old `data` folder. Days are compared one by one and the fuller copy is kept, so importing twice never double counts. This is for moving to a new place. If two computers were both used on the same day, their usage is not added up.
+**Moving from the source version, or from another computer?** Go to Settings > Import older data and choose the old `data` folder. For every day, TokStrata compares each tool and keeps the fuller copy, so importing twice never double counts. This is for moving to a new place. If two computers were both used on the same day, their usage is not added up.
 
 ### Run from source
 
@@ -70,11 +70,11 @@ npm start
 | WorkBuddy | Yes | Yes | No | No |
 | DeepSeek Harness, OpenCode, Kiro and [others read by tokscale](https://github.com/junhoyeo/tokscale#readme) | Yes | No | No | No |
 
-Cursor keeps usage on its own servers, and TokStrata does not sign in to it. If you already sync Cursor with tokscale, import the tokscale config folder in Settings > Import older data.
+Cursor keeps usage on its own servers, and TokStrata does not sign in to it. If tokscale or Token Monitor on this computer syncs Cursor, TokStrata picks up their cached usage on every refresh, so Cursor numbers are only as recent as their last sync. It reads the usage cache only, never the saved login. Grok Build in Cursor is not part of those records, so TokStrata reads it from Grok Build's own log on this computer and counts it as Cursor. That log does not say which session a request belongs to. For a cache from another computer, use Settings > Import older data and choose the tokscale config folder.
 
 ### Where limits come from
 
-- **Claude Code**: the 5-hour reset time is estimated from sessions on this computer, so using Claude on your phone, the web or another computer makes it less accurate. To see exact percentages, [install the Claude Code CLI](https://code.claude.com/docs/en/setup), run `claude auth login`, and turn on "Check Claude limits automatically" in Settings. Signing in to the desktop app alone is not enough.
+- **Claude Code**: the 5-hour reset time is estimated from sessions on this computer, so using Claude on your phone, the web or another computer makes it less accurate. To see exact percentages, [install the Claude Code CLI](https://code.claude.com/docs/en/setup), run `claude auth login`, and turn on "Check Claude limits automatically" in Settings. It is checked about every 5 minutes. Signing in to the desktop app alone is not enough.
 - **Codex**: the last record Codex wrote to its local logs.
 - **Antigravity**: the signed-in `agy` CLI, version 1.1.11 or later, checked every 30 minutes.
 
@@ -104,7 +104,7 @@ On the timeline, drag empty space to select a range, drag inside the frame to mo
 
 ## Privacy
 
-Usage is stored in SQLite files on your computer and is never uploaded. Opening a session reads its log to show each turn; prompts are only shown on screen and never saved.
+Usage and session titles are stored in SQLite files on your computer and are never uploaded. Some tools use the start of your first prompt as the title, so a title can contain part of a prompt. Opening a session reads its log to show each turn; those prompts are only shown on screen and never saved.
 
 TokStrata goes online in three cases only:
 

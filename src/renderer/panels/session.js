@@ -62,7 +62,8 @@ function turnRow(data, turn, i, max) {
   </details>`;
 }
 
-function showTurns(box, data, { status, turns }) {
+/** whole 是这个会话的总量，hasAgents 表示有子代理。 */
+function showTurns(box, data, { status, turns }, { whole, hasAgents }) {
   if (status !== 'ok') {
     box.innerHTML = `<h3>${t('turns.heading')}</h3><p class="dim">${t(`turns.${status}`)}</p>`;
     return;
@@ -74,7 +75,10 @@ function showTurns(box, data, { status, turns }) {
     return items.map(({ turn, i }) => turnRow(data, turn, i, max)).join('');
   };
   const button = (order, pressed) => `<button data-order="${order}" aria-pressed="${pressed}">${t(`turns.${order}`)}</button>`;
-  box.innerHTML = `<h3>${t('turns.title', turns.length)}</h3>${turnChart(turns)}
+  // 日志可能被清理掉一部分，差得多时说明一下。正在进行的会话会比库里的新，不算差。
+  const gap = whole - total(turns, sizeOf);
+  const notes = [hasAgents && t('turns.agents'), gap > whole * 0.02 && t('turns.gap', tokens(gap))].filter(Boolean);
+  box.innerHTML = `<h3>${t('turns.title', turns.length)}</h3>${notes.map((text) => `<p class="dim">${text}</p>`).join('')}${turnChart(turns)}
     <div class="seg" role="group" aria-label="${t('turns.order')}">${button('time', true)}${button('size', false)}</div><div class="turns">${list('time')}</div>`;
 
   const svg = box.querySelector('svg');
@@ -104,12 +108,16 @@ function showTurns(box, data, { status, turns }) {
   });
 }
 
-/** loadTurns(工具编号, 会话编号) 现读日志，要等一会儿，所以先显示已经有的部分。 */
-export function openSession(dialog, data, k, loadTurns) {
-  const { id, tool, project, root } = data.sessions[k];
+/** loadTurns(工具编号, 日志编号列表) 现读日志，要等一会儿，所以先显示已经有的部分。 */
+export function openSession(dialog, view, k, loadTurns) {
+  const { data, state } = view;
+  const { tool, project, root } = data.sessions[k];
   const family = data.family(k);
-  const rows = data.rows.filter((r) => family.includes(r[COL.session]));
+  const mine = (r) => family.includes(r[COL.session]);
+  const rows = data.rows.filter(mine);
   const sum = total(rows, tokensOf);
+  // 列表里的数字跟着时间和筛选走，这里是整个会话，不一样时要说明。
+  const listed = total(data.rowsIn(state.from, state.to, state.filters).filter(mine), tokensOf);
   const cost = total(rows, costOf);
   const days = [...groupBy(rows, COL.day, tokensOf)].sort((a, b) => a[0] - b[0]);
   const [from, to] = [days[0][0], days.at(-1)[0]].map((day) => t('date.long', data.date(day)));
@@ -123,16 +131,17 @@ export function openSession(dialog, data, k, loadTurns) {
     <p>${t('session.meta', esc(data.name('tool', tool)), esc(data.name('project', project)), from === to ? from : t('date.between', from, to))}</p>
     ${root < 0 ? '' : `<p>${t('session.parent')} <button class="link" data-open="${root}">${esc(data.title(root))}</button></p>`}
     <div class="big"><span class="num">${tokens(sum)}</span><span class="dim">${t('unit.tokens')}</span></div>
-    <p class="dim">${t('session.summary', cost ? dollars(cost) : '', total(rows, (r) => r[COL.messages]))}</p>
+    <p class="dim">${t('session.summary', cost ? dollars(cost) : '', total(rows, (r) => r[COL.messages]))}</p>${listed < sum ? `<p class="dim">${t('session.whole')}</p>` : ''}
     ${shareBar(parts.map(([, value, color]) => [color, value]))}${pairs(parts.map(([name, value, color]) => [name, tokens(value), color]))}
     ${days.length > 1 ? `<h3>${t('session.daily')}</h3>${dailyChart(data, days, tool)}` : ''}
     <h3>${t('session.models')}</h3>${pairs(share([...groupBy(rows, COL.model, tokensOf)].map(([m, v]) => [data.name('model', m), v])), 'one')}
     ${agents.length ? `<h3>${t('session.agentList', agents.length)}</h3><p class="dim">${t('session.agentNote')}</p>${agents.map((a) => `<button class="agent" data-open="${a}"><span>${esc(data.title(a))}</span><span class="num">${tokens(bySession.get(a))}</span></button>`).join('')}` : ''}
     <section class="turnbox" aria-live="polite"><h3>${t('turns.heading')}</h3><p class="dim">${t('turns.loading')}</p></section>`;
   // 序号只在这份数据里有效，所以跳转也用这份数据，不管期间有没有刷新。
-  for (const button of dialog.querySelectorAll('[data-open]')) button.addEventListener('click', () => openSession(dialog, data, Number(button.dataset.open), loadTurns));
+  for (const button of dialog.querySelectorAll('[data-open]')) button.addEventListener('click', () => openSession(dialog, view, Number(button.dataset.open), loadTurns));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   const box = dialog.querySelector('.turnbox');
-  loadTurns(data.tools[tool].id, id).catch(() => ({ status: 'missing', turns: [] })).then((result) => { if (box.isConnected) showTurns(box, data, result); });
+  loadTurns(data.tools[tool].id, data.logs(k)).catch(() => ({ status: 'missing', turns: [] }))
+    .then((result) => { if (box.isConnected) showTurns(box, data, result, { whole: sum, hasAgents: agents.length > 0 }); });
 }

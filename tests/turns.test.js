@@ -105,10 +105,49 @@ describe('Codex', () => {
     const result = readTurns('codex', name, home([ask(0, '问'), count(1, a, 101), count(2, b, 303), record(2, b), record(3, c), count(3, c, 606), record(4, a)], 'archived_sessions'));
     assert.deepEqual(brief(result), [['问', 700, 7, 0, 0, 4]]);
   });
+  it('子代理的用量按时间算进派出它的那一轮，它收到的指令不算提问；续写的文件接在后面', () => {
+    const options = home([ask(0, '一'), count(1, usage(100, 0, 1), 101), ask(20, '二'), count(21, usage(200, 0, 2), 303)]);
+    const dir = path.join(options.home, '.codex', 'sessions', '2026');
+    const [agent, next] = ['rollout-2026-11-08T12-34-00-22222222-2222-7222-8222-222222222222', `rollout-2026-11-09T09-00-00-${name.slice(-36)}_33333333-3333-7333-8333-333333333333`];
+    writeFileSync(path.join(dir, `${agent}.jsonl`), jsonl([ask(2, '去查资料'), { timestamp: time(3), type: 'response_item', payload: { type: 'function_call', name: 'web_search' } }, count(4, usage(30, 0, 3), 33)]));
+    writeFileSync(path.join(dir, `${next}.jsonl`), jsonl([ask(40, '三'), count(41, usage(400, 0, 4), 404)]));
+    const result = readTurns('codex', name, { ...options, related: [agent, next, 'rollout-已经没了'] });
+    assert.deepEqual(brief(result), [['一', 130, 4, 0, 0, 2], ['二', 200, 2, 0, 0, 1], ['三', 400, 4, 0, 0, 1]]);
+    assert.deepEqual(result.turns[0].tools, [['web_search', 1]]);
+  });
+  it('续写的文件把前面的内容又抄了一遍时，回复、提问和工具都只算一次', () => {
+    const call = { timestamp: time(1), type: 'response_item', payload: { type: 'function_call', name: 'shell', call_id: 'c1' } };
+    const options = home([ask(0, '一'), call, record(1, usage(100, 0, 1)), count(1, usage(100, 0, 1), 101)]);
+    const next = `rollout-2026-11-09T09-00-00-${name.slice(-36)}_33333333-3333-7333-8333-333333333333`;
+    writeFileSync(path.join(options.home, '.codex', 'sessions', '2026', `${next}.jsonl`), jsonl([ask(0, '一'), call, record(1, usage(100, 0, 1)), ask(40, '二'), record(41, usage(20, 0, 2))]));
+    const result = readTurns('codex', name, { ...options, related: [next] });
+    assert.deepEqual(brief(result), [['一', 100, 1, 0, 0, 1], ['二', 20, 2, 0, 0, 1]]);
+    assert.deepEqual(result.turns.map((turn) => turn.tools), [[['shell', 1]], []]);
+  });
+  it('一个子代理的日志坏了，只少它那一份', () => {
+    const options = home([ask(0, '一'), count(1, usage(100, 0, 1), 101)]);
+    const agent = 'rollout-2026-11-08T12-34-00-22222222-2222-7222-8222-222222222222';
+    writeFileSync(path.join(options.home, '.codex', 'sessions', '2026', `${agent}.jsonl.zst`), '这不是压缩文件');
+    assert.deepEqual(brief(readTurns('codex', name, { ...options, related: [agent] })), [['一', 100, 1, 0, 0, 1]]);
+  });
+  it('最早的日志没了，那段时间的子代理算进剩下的第一轮', () => {
+    const options = home([ask(20, '二'), count(21, usage(200, 0, 2), 202), ask(30, '三'), count(31, usage(300, 0, 3), 505)]);
+    const agent = 'rollout-2026-11-08T12-34-00-22222222-2222-7222-8222-222222222222';
+    writeFileSync(path.join(options.home, '.codex', 'sessions', '2026', `${agent}.jsonl`), jsonl([count(4, usage(30, 0, 3), 33)]));
+    assert.deepEqual(brief(readTurns('codex', name, { ...options, related: [agent] })), [['二', 230, 5, 0, 0, 2], ['三', 300, 3, 0, 0, 1]]);
+  });
+  it('缺了用量的记录跳过，不影响其他轮', () => {
+    const result = readTurns('codex', name, home([ask(0, '问'), record(1, usage(100, 0, 1)), { ...record(2), payload: {} }, { timestamp: time(3), type: 'token_usage_record', payload: null }, { ...count(4), payload: { type: 'token_count', info: {} } }]));
+    assert.deepEqual([result.status, brief(result)], ['ok', [['问', 100, 1, 0, 0, 1]]]);
+    // 逐次记录里没有用量，不能因此把后面的累计值也当成重复的。
+    assert.deepEqual(brief(readTurns('codex', name, home([ask(0, '问'), { ...record(1), payload: {} }, count(2, usage(50, 0, 5), 55)]))), [['问', 50, 5, 0, 0, 1]]);
+  });
   it('分叉出来的会话会先重放原会话的历史，这部分不算', () => {
     const meta = (extra) => ({ timestamp: time(0), type: 'session_meta', payload: { id: 'x', ...extra } });
     const rows = [ask(0, '原会话的提问'), count(0, usage(900, 0, 9), 909), ask(5, '新提问'), count(6, usage(100, 0, 1), 1010)];
-    assert.deepEqual(brief(readTurns('codex', name, home([meta({ forked_from_id: 'y' }), ...rows]))), [['新提问', 100, 1, 0, 0, 1]]);
+    const forked = readTurns('codex', name, home([meta({ forked_from_id: 'y' }), context('gpt-6.1-sol'), ...rows]));
+    assert.deepEqual(brief(forked), [['新提问', 100, 1, 0, 0, 1]]);
+    assert.deepEqual(forked.turns[0].models, ['gpt-6.1-sol']);
     assert.equal(readTurns('codex', name, home([meta({}), ...rows])).turns.length, 2);
   });
 });

@@ -46,19 +46,19 @@ describe('名称归并', () => {
 describe('数据库', () => {
   it('源日志被清理后保留已有历史', () => {
     const store = new Store(':memory:');
-    assert.equal(store.replaceDay('2026-12-01', [row(), row({ session: 's2' })], { detailed: true, sourceTokens: 200 }), true);
-    assert.equal(store.replaceDay('2026-12-01', [row()], { detailed: true, sourceTokens: 100 }), false);
+    store.putUsage('2026-12-01', [row(), row({ session: 's2' })]);
+    store.putUsage('2026-12-01', [row()]);
     assert.equal(store.usage().length, 2);
   });
   it('重复写入同一天是覆盖，不会累加', () => {
     const store = new Store(':memory:');
-    for (let i = 0; i < 2; i++) store.replaceDay('2026-12-01', [row()], { detailed: true, sourceTokens: 100 });
+    for (let i = 0; i < 2; i++) store.putUsage('2026-12-01', [row()]);
     assert.equal(store.usage()[0].input, 10);
   });
   it('写到一半出错会整体回滚', () => {
     const store = new Store(':memory:');
-    store.replaceDay('2026-12-01', [row()], { detailed: true, sourceTokens: 100 });
-    assert.throws(() => store.replaceDay('2026-12-01', [row({ input: 999 }), row({ session: 's2', model: null })], { detailed: true, sourceTokens: 1100 }));
+    store.putUsage('2026-12-01', [row()]);
+    assert.throws(() => store.putUsage('2026-12-01', [row({ input: 999 }), row({ session: 's2', model: null })]));
     assert.equal(store.usage()[0].input, 10);
   });
 });
@@ -116,25 +116,29 @@ describe('同步', () => {
     const queries = [];
     tokscale.graph = async () => [{ date: '2026-12-22', clients: ['antigravity', 'antigravity-extension', 'claude'].map((client) => ({ client, modelId: 'm', tokens: tokens(5), cost: 0, messages: 1 })) }];
     tokscale.hours = async (clients) => { queries.push(clients); return [{ hour: '2026-12-22 05:00', input: 10, output: 0, cacheRead: 0, cacheWrite: 0, cost: 1 }]; };
-    store.putHours([{ tool: 'antigravity-extension', day: '2026-12-22', hour: 5, tokens: 999, cost: 9 }]);
+    // 旧算法存下来的数是重复的，算法换了要重建，不能因为旧的更大就留着。
+    store.db.exec("INSERT INTO hours (day, hour, client, tokens, cost) VALUES ('2026-12-22', 5, 'antigravity-extension', 999, 9)");
+    store.setMeta('hoursVersion', '1');
     await make(store, tokscale).refresh();
     assert.deepEqual(queries.sort(), ['antigravity,antigravity-extension', 'claude']);
     assert.deepEqual(store.hours().map((r) => [r.client, r.tokens]), [['antigravity', 10], ['claude', 10]]);
   });
-  it('隔几天没开程序时，从上次同步那天补小时数据', async () => {
+  it('小时数据从最早缺的那天补起，不缺就不查', async () => {
     const store = new Store(':memory:');
-    const tokscale = fake({ '2026-12-20': 100, '2026-12-23': 300 });
+    const days = { '2026-12-20': 100 };
     const since = [];
-    tokscale.hours = async (_clients, from) => { since.push(from); return []; };
-    const day = (n) => Date.UTC(2026, 11, n, 17);
-    for (const n of [20, 23, 23]) await make(store, tokscale, { now: () => day(n) }).refresh();
-    assert.deepEqual(since, [undefined, '2026-12-20', '2026-12-23']);
-  });
-  it('“今天”按所选时区算', async () => {
-    const store = new Store(':memory:');
-    const tokscale = fake({ '2026-12-24': 100 });
-    await make(store, tokscale, { zone: 'Asia/Shanghai' }).refresh();
-    assert.equal(store.getMeta('hoursThrough'), '2026-12-24');
+    const run = async () => {
+      const tokscale = fake(days);
+      tokscale.hours = async (_clients, from) => { since.push(from); return Object.entries(days).filter(([day]) => day >= from).map(([day, n]) => ({ hour: `${day} 05:00`, ...tokens(n), cost: 1 })); };
+      await make(store, tokscale).refresh();
+    };
+    await run();
+    // 隔几天没开程序。
+    Object.assign(days, { '2026-12-21': 200, '2026-12-23': 300 });
+    await run();
+    await run();
+    assert.deepEqual(since, ['2026-12-20', '2026-12-21']);
+    assert.deepEqual(store.hours().map((r) => r.tokens), [100, 200, 300]);
   });
   it('两种查询的字段统一成同一种行', () => {
     assert.deepEqual(usageRow({ client: 'c', modelId: 'm', tokens: tokens(3), cost: 1, messages: 2 }), usageRow({ client: 'c', model: 'm', ...tokens(3), cost: 1, messageCount: 2 }));
@@ -144,7 +148,7 @@ describe('同步', () => {
 describe('快照', () => {
   it('同一会话的不同来源合并，费用和 token 相加', () => {
     const store = new Store(':memory:');
-    store.replaceDay('2026-12-01', [row({ client: 'antigravity' }), row({ client: 'antigravity-extension' })], { detailed: true, sourceTokens: 200 });
+    store.putUsage('2026-12-01', [row({ client: 'antigravity' }), row({ client: 'antigravity-extension' })]);
     store.putSessions([{ client: 'antigravity', id: 's1', title: '标题', project: 'E:\\Blog' }, { client: 'antigravity-extension', id: 's1', title: '标题', project: 'file:///e%3A/Blog' }]);
     const snapshot = buildSnapshot(store, { now: 0 });
     assert.equal(snapshot.rows.length, 1);
@@ -167,13 +171,32 @@ describe('按时区分开存', () => {
     const calls = [];
     const commands = [];
     const run = async (_binary, args) => { commands.push(args); calls.push(args[0] === 'config' ? args.join(' ') : args[0]); return '{}'; };
-    const { store, refresh } = openZone(tempDir(), 'Asia/Shanghai', { tokscale: { binary: 'b', run } });
+    const { store, refresh } = openZone(tempDir(), 'Asia/Shanghai', { cursor: [], grokLog: '', tokscale: { binary: 'b', run } });
     await refresh();
     await refresh();
     store.close();
-    assert.deepEqual(calls, ['config set timezone Asia/Shanghai', 'pricing', 'graph', 'graph']);
+    // 第一次用时，拿到价格后要重查一次总览，所以是两次 graph。
+    assert.deepEqual(calls, ['config set timezone Asia/Shanghai', 'pricing', 'graph', 'graph', 'graph']);
     // 不带 --offline 时，tokscale 会读取 Cursor 等程序的登录信息去联网同步。
     assert.ok(commands.filter(([name]) => !['config', 'pricing'].includes(name)).every((args) => args.includes('--offline')));
+  });
+  it('只跑一次的脚本会等价格更新完，再核对一遍费用', async () => {
+    const now = Date.UTC(2026, 11, 23, 17);
+    let cost = 0;
+    const usage = { client: 'claude', model: 'm', modelId: 'm', input: 10, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const run = async (_binary, [name]) => {
+      if (name === 'pricing') { await new Promise((resolve) => { setTimeout(resolve, 20); }); cost = 5; }
+      if (name === 'graph') return JSON.stringify({ contributions: [{ date: '2026-12-22', clients: [{ ...usage, tokens: usage, cost, messages: 1 }] }] });
+      return JSON.stringify({ entries: [name === 'hourly' ? { ...usage, hour: '2026-12-22 09:00', cost } : { ...usage, sessionId: 's', cost, messageCount: 1 }] });
+    };
+    const { store, refresh, settle } = openZone(tempDir(), 'UTC', { cursor: [], grokLog: '', tokscale: { binary: 'b', run }, now: () => now, describe: () => [] });
+    // 不是第一次用，价格过期了，这次在后台更新。
+    for (const key of ['pricedAt', 'pricesChecked']) store.setMeta(key, now - 25 * 3_600_000);
+    await refresh();
+    assert.equal(store.usage()[0].cost, 0);
+    await settle();
+    assert.deepEqual([store.usage()[0].cost, store.hours()[0].cost], [5, 5]);
+    store.close();
   });
   it('复制缓存支持中文路径，不覆盖已有文件', () => {
     const [from, to] = [path.join(tempDir(), '来源'), path.join(tempDir(), '目标')];
@@ -226,6 +249,10 @@ describe('额度', () => {
     assert.equal(new URL(url).host, 'api.anthropic.com');
     assert.equal(result.status, 'ok');
     assert.doesNotMatch(JSON.stringify(result), /test-token/);
+  });
+  it('被限流时按对方说的时间停，没说就停 15 分钟', async () => {
+    const wait = async (headers) => (await readClaudeQuota({ home: login(), env: {}, fetch: async () => new Response('', { status: 429, headers }) })).wait / 60_000;
+    assert.deepEqual([await wait({}), await wait({ 'retry-after': '1200' }), await wait({ 'retry-after': '3' }), await wait({ 'retry-after': '999999' })], [15, 20, 5, 60]);
   });
   it('断网时返回 error，不抛异常', async () => {
     assert.deepEqual(await readClaudeQuota({ home: login(), env: {}, fetch: async () => { throw new Error('offline'); } }), { status: 'error', windows: [] });
@@ -317,7 +344,7 @@ describe('聊天归到哪个文件夹', () => {
   });
   it('规则变了之后，已有的会话重新归类一次', async () => {
     const store = new Store(':memory:');
-    store.replaceDay('2026-12-01', [row()], { detailed: true, sourceTokens: 100 });
+    store.putUsage('2026-12-01', [row()]);
     store.putSessions([{ client: 'claude', id: 's1', title: '旧', project: temp }]);
     let described = 0;
     const tokscale = { graph: async () => [], hours: async () => [], day: async () => [] };
@@ -353,6 +380,13 @@ describe('限制查询频率', () => {
     state.now += 2000 * minute;
     assert.equal((await quota.refresh()).status, 'error');
   });
+  it('从开始查的时候算间隔，查得慢也不会错过下一次', async () => {
+    let now = 1e9;
+    let calls = 0;
+    const quota = new PolledQuota({ now: () => now, every: 5 * minute, read: async () => { calls++; now += 2000; return { status: 'ok', windows: [] }; } });
+    for (let i = 0; i <= 12; i++) { now = 1e9 + i * 5 * minute + i; await quota.refresh(); }
+    assert.equal(calls, 13);
+  });
   it('失败后 5 分钟就重试，不用等半小时', async () => {
     const { state, quota } = setup();
     state.next = { status: 'error', windows: [] };
@@ -367,6 +401,25 @@ describe('限制查询频率', () => {
     assert.equal(second.quota.value.windows[0].id, 'a');
     await second.quota.refresh();
     assert.equal(second.state.calls, 0);
+  });
+  it('没登录时没有真的去查，登录后马上能查到', async () => {
+    const { state, quota } = setup(null);
+    state.next = { status: 'no-login', windows: [], asked: false };
+    assert.equal((await quota.refresh()).status, 'no-login');
+    state.next = { status: 'ok', windows: [{ id: 'a', end: 2000 * minute }] };
+    assert.equal((await quota.refresh()).status, 'ok');
+  });
+  it('被限流后，手动刷新也要等到对方说的时间，这期间继续用上次的结果', async () => {
+    const { state, quota } = setup(null);
+    await quota.refresh();
+    state.next = { status: 'error', windows: [], wait: 20 * minute };
+    state.now += 31 * minute;
+    assert.equal((await quota.refresh()).windows.length, 1);
+    state.next = { status: 'ok', windows: [{ id: 'b', end: 2000 * minute }] };
+    state.now += 19 * minute;
+    assert.equal((await quota.refresh({ manual: true })).windows[0].id, 'a');
+    state.now += 2 * minute;
+    assert.equal((await quota.refresh({ manual: true })).windows[0].id, 'b');
   });
   it('同时触发多次只查一次', async () => {
     const { state, quota } = setup();

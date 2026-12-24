@@ -57,13 +57,13 @@ export function sampleSnapshot(now = Date.now(), days = 210, zone = systemZone()
       const model = pickModel(next());
       const tool = MODELS[model][1];
       const project = Math.floor(next() * next() * PROJECTS.length);
-      const session = sessions.push({ id: `sample-${sessions.length}`, title: topics[Math.floor(next() * topics.length)], tool, project, root: -1 }) - 1;
+      const session = sessions.push({ id: `sample-${sessions.length}`, parts: [], title: topics[Math.floor(next() * topics.length)], tool, project, root: -1 }) - 1;
       const size = growth * (0.15 + next()) * 1.9e7;
       const price = [4.2e-7, 7.5e-7, 3.4e-7, 0, 5e-7][tool];
       spend(day, tool, model, project, session, size, price);
       if (tool === 2 && next() < 0.5) {
         for (let a = 0; a < 1 + Math.floor(next() * 3); a++) {
-          const agent = sessions.push({ id: `sample-${sessions.length}`, title: AGENTS[a], tool, project, root: session }) - 1;
+          const agent = sessions.push({ id: `sample-${sessions.length}`, parts: [], title: AGENTS[a], tool, project, root: session }) - 1;
           spend(day, tool, model, project, agent, size * (0.1 + next() * 0.2), price);
         }
       }
@@ -76,11 +76,12 @@ export function sampleSnapshot(now = Date.now(), days = 210, zone = systemZone()
   };
 }
 
-/** 把会话总量随机拆成若干轮，加起来正好等于总量。 */
-export function sampleTurns(snapshot, tool, id, language = 'zh-CN') {
+/** 把会话总量（包括子代理的）随机拆成若干轮，加起来正好等于总量。 */
+export function sampleTurns(snapshot, tool, ids, language = 'zh-CN') {
   if (!WITH_TURNS.includes(tool)) return { status: 'unsupported', turns: [] };
-  const k = snapshot.sessions.findIndex((session) => session.id === id);
-  const rows = snapshot.rows.filter((row) => row[4] === k);
+  const family = ids.map((id) => snapshot.sessions.findIndex((session) => session.id === id));
+  const [k] = family;
+  const rows = snapshot.rows.filter((row) => family.includes(row[4]));
   const next = random(k * 7919 + 17);
   const n = 6 + Math.floor(next() * 18);
   // 越往后上下文越长，中间压缩一次，和真实会话的样子接近。
@@ -131,7 +132,7 @@ export function sampleBridge() {
     snapshot: async () => snapshot(),
     status: async () => status(),
     refresh: async () => {},
-    turns: async (tool, id) => sampleTurns(snapshot(), tool, id, language()),
+    turns: async (tool, ids) => sampleTurns(snapshot(), tool, ids, language()),
     openUsagePage: async () => {},
     openDataFolder: async () => {},
     importData: async () => ({ days: 0, others: 0, caches: 0 }),

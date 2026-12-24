@@ -17,7 +17,7 @@ import { createTray } from './tray.js';
 const SOURCE = path.join(PROJECT_ROOT, 'src');
 const ORIGIN = 'strata://app';
 const USAGE_PAGES = { claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage' };
-/** 窗口看不见时多久查一次额度。只读几个小文件，很轻。 */
+/** 多久查一次额度，和窗口开没开着、扫日志的间隔都没关系。平时只读几个小文件，联网的来源另有自己的限制。 */
 const QUOTA_EVERY = 5 * 60_000;
 const TITLE_BAR = { light: { color: '#e8eef0', symbolColor: '#16232a' }, dark: { color: '#1a2125', symbolColor: '#edf2f3' } };
 
@@ -28,14 +28,16 @@ const { settings: settingsFile, antigravityQuota: antigravityFile } = dataPaths(
 protocol.registerSchemesAsPrivileged([{ scheme: 'strata', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const HIDDEN = { status: 'hidden', windows: [] };
+const OFF = { status: 'off', windows: [] };
 let window = null;
 let tray = null;
 let quitting = false;
 let engine = null;
 let settings = loadSettings(settingsFile);
+const claudeQuota = new PolledQuota({ read: () => readClaudeQuota(), every: QUOTA_EVERY, manualGap: 30_000 });
 const antigravityQuota = new PolledQuota({ file: antigravityFile, read: () => readAntigravityQuota() });
 let quotas = {
-  claude: { status: settings.claudeQuota ? 'loading' : 'off', windows: [], estimate: null },
+  claude: { ...(settings.claudeQuota ? claudeQuota.value : OFF), estimate: null },
   antigravity: settings.antigravityQuota ? antigravityQuota.value : HIDDEN,
   codex: { asOf: null, windows: [] }
 };
@@ -45,8 +47,10 @@ let lastRefresh = 0;
 let lastQuota = 0;
 let busy = false;
 const sentAlerts = new Set();
+/** 没有变量指着的通知会被回收，点击就没反应了，所以留到点过或关掉为止。 */
+const shownAlerts = new Set();
 
-const push = (channel, detail) => window?.webContents.send(channel, detail);
+const push = (channel, detail) => { if (window && !window.isDestroyed()) window.webContents.send(channel, detail); };
 const theme = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 const zone = () => (settings.zone === 'system' ? systemZone() : settings.zone);
 const language = () => resolveLanguage(settings.language, app.getLocale());
@@ -57,18 +61,22 @@ const visible = () => Boolean(window?.isVisible() && !window.isMinimized());
 
 const setQuota = (tool, value) => { quotas = { ...quotas, [tool]: value }; pushStatus(); tray?.update(quotas); };
 
+/** 工作线程出错退出后不会自己恢复，要用它之前看一眼，坏了就重新启动一个。 */
+function ensureEngine() { if (engine.dead) openEngine(); }
+
 /** 三家互不等待，谁先查到先显示。 */
 async function refreshQuotas(options) {
+  ensureEngine();
   lastQuota = Date.now();
   const claude = async () => {
-    const official = settings.claudeQuota ? readClaudeQuota() : { status: 'off', windows: [] };
     const estimate = engine.call('claudeWindow').catch(() => null);
-    setQuota('claude', { ...await official, estimate: await estimate });
+    const official = settings.claudeQuota ? await claudeQuota.refresh(options) : OFF;
+    // 查询期间可能已经在设置里关掉了，下面的 Antigravity 也一样。
+    setQuota('claude', { ...(settings.claudeQuota ? official : OFF), estimate: await estimate });
   };
   const antigravity = async () => {
     if (settings.antigravityQuota) setQuota('antigravity', antigravityQuota.value);
     const value = settings.antigravityQuota ? await antigravityQuota.refresh(options) : HIDDEN;
-    // 查询要几秒到几十秒，期间可能已经在设置里关掉了。
     setQuota('antigravity', settings.antigravityQuota ? value : HIDDEN);
   };
   const codex = async () => setQuota('codex', await engine.call('codexQuota').catch(() => null) ?? { asOf: null, windows: [] });
@@ -80,12 +88,15 @@ function notifyLimits() {
   if (!settings.alerts || !Notification.isSupported()) return;
   for (const window of dueAlerts(Object.values(quotas).flatMap((quota) => quota.windows), sentAlerts)) {
     const alert = new Notification({ title: t('alert.title', limitName(window), window.used), body: t('alert.body', new Date(wallTime(window.end, zone()))) });
-    alert.on('click', showWindow);
+    shownAlerts.add(alert);
+    alert.on('click', () => { shownAlerts.delete(alert); showWindow(); });
+    for (const done of ['close', 'failed']) alert.on(done, () => shownAlerts.delete(alert));
     alert.show();
   }
 }
 
 async function refresh(options) {
+  ensureEngine();
   const current = engine;
   lastRefresh = Date.now();
   busy = true;
@@ -130,8 +141,16 @@ function createWindow() {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.once('ready-to-show', () => window.show());
   window.on('focus', () => { if (!busy && Date.now() - lastRefresh > 60_000) refresh(); });
+  // 页面崩溃就重新加载。一分钟内又崩就先不管，免得一直循环，关掉窗口再打开会建一个新的。
+  const own = window;
+  let reloaded = 0;
+  own.webContents.on('render-process-gone', () => {
+    if (quitting || Date.now() - reloaded < 60_000) return;
+    reloaded = Date.now();
+    setTimeout(() => { if (!own.isDestroyed()) own.webContents.reload(); }, 500);
+  });
   window.on('close', (event) => {
-    if (!settings.background || quitting) return;
+    if (!settings.background || quitting || window.webContents.isCrashed()) return;
     event.preventDefault();
     window.hide();
   });
@@ -171,7 +190,10 @@ function handleProtocol() {
 
 function handleIpc() {
   ipcMain.handle('snapshot', () => engine.call('snapshot', { modelRules: settings.modelRules }));
-  ipcMain.handle('turns', (_event, { tool, id }) => engine.call('turns', { tool: String(tool), id: String(id), modelRules: settings.modelRules }));
+  ipcMain.handle('turns', (_event, { tool, ids }) => {
+    const [id, ...related] = ids.map(String);
+    return engine.call('turns', { tool: String(tool), id, related, modelRules: settings.modelRules });
+  });
   ipcMain.handle('status', () => status());
   ipcMain.handle('refresh', () => refresh({ manual: true }));
   // 网址写死在主进程里，界面不能指定要打开什么。
@@ -228,11 +250,10 @@ else {
     createWindow();
     applyBackground();
     refresh();
-    // 窗口看不见时不扫日志，那是重活，恢复窗口时 focus 事件会补上；额度照常查，提醒才能准时。
+    // 窗口看不见时不扫日志，那是重活，恢复窗口时 focus 事件会补上；额度一直按自己的间隔查，提醒才能准时。
     setInterval(() => {
-      if (busy) return;
-      if (visible()) { if (Date.now() - lastRefresh >= settings.refreshMinutes * 60_000) refresh(); }
-      else if (Date.now() - lastQuota >= QUOTA_EVERY) refreshQuotas();
+      if (!busy && visible() && Date.now() - lastRefresh >= settings.refreshMinutes * 60_000) refresh();
+      if (Date.now() - lastQuota >= QUOTA_EVERY) refreshQuotas();
     }, 30_000);
   });
 }

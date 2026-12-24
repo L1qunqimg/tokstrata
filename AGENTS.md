@@ -23,10 +23,14 @@
 - tokscale 每查一次要扫完全部日志，少则一两秒，多则十秒，和查询的日期范围无关。不要在界面操作里调用它。
 - 统计查询必须带 `--offline`。不带时 tokscale 会读取 Cursor 桌面版等程序的登录信息去联网，README 承诺过不会这样。
 - tokscale 把 Codex、Antigravity 的思考 token 单独放在 `reasoning`，不含在 `output` 里，`usageRow` 会加起来。小时查询没有这个字段，所以小时合计比每天合计略少是正常的。
-- 改了统计算法要给 `sync.js` 里对应的版本号加一，已有数据才会重算。重算不能清空旧数据，源日志可能早就没了。
+- 改了统计算法要给 `sync.js` 里对应的版本号加一。重算不能清空旧数据，源日志可能早就没了。升级 tokscale 也要拿真实数据副本核对：总览、明细、小时三种查询必须一个 token 都不差。
 - Antigravity 的几个来源会读到同一批会话，分开查再相加会重复计算。查询时不要按来源拆开，见 `Syncer` 的 `#hours`。
 - 逐轮明细（`src/core/turns/`）和 tokscale 各读各的，改完要拿真实会话核对合计。各家日志的坑写在 `docs/architecture.md`。
-- 源日志会被工具自己清理（Claude Code 默认 30 天）。`Store.replaceDay` 发现数据明显变少时会拒绝覆盖，别去掉这个判断。
+- 源日志会被工具自己清理（Claude Code 默认 30 天），新查到的可能比库里的少。日志里还有的存 `usage`，已经没有的存 `gone`，读用量要两张一起读。规则在 `history.js`，改之前先看 `docs/architecture.md` 的“怎么保住历史”：只看总量少了多少，不要去猜会话换到了哪，那样改过两次都会重复算。改完跑 `$env:ROUNDS=1000; node --test tests/simulation.test.js`。
+- 要补哪些由 `sync.js` 直接拿库和总览比，不要改回“记住上次同步到哪”，那样中途失败、导入、价格晚到时都会漏。
+- Cursor 本机没有完整用量，只有 tokscale 或 Token Monitor 同步的缓存（`cursor-cache.js` 每次刷新自动取新的）。同一目录里有登录信息，不要读。Cursor 的 Grok Build 不在那份缓存里，服务器也查不到，用量只在 `~/.grok/agent-host-daemon/daemon.log` 的 `Setting token details` 行，由 `grok-build.js` 转成 Cursor 缓存；这是调试日志，Cursor 更新后可能换格式，数字突然没了先查这里。
+- 更新一次价格在慢的网络上要一分钟，不要放在读用量前面等。没有价格时存下的费用是 0，拿到价格后要补。
+- 一个 Codex 会话可能续写成好几个日志文件，用 `sessionKey()` 归组，不要直接拿日志编号当会话。
 - 在新的 tokscale 配置目录里，第一条命令必须是 `config set timezone`。其他任何命令（包括 `config get`）都会让它固定成系统时区，之后改不了。
 - 界面里的 Date 都是“墙上时间”，只能用 `getUTC*` 读，不要用 `getHours()` 这类跟着电脑时区走的方法。真实时刻先用 `Data.wall()` 换算。
 - 界面文字写在 `src/shared/i18n/`，中英文两份都要加；代码里写死中文会过不了测试。
@@ -40,6 +44,8 @@
 - 界面里的序号每次刷新都会变，要长期保存的状态用 `Data.key()` 的值。
 - Electron 脚本里不能在顶层 `await app.whenReady()`，会和入口加载互相等死，用 `.then()`。
 - 打包后外部程序要从 `app.asar.unpacked` 启动，路径用 `paths.js` 的 `unpacked()`，不要自己拼。
+- 免安装版的 `unpackDirName` 必须是 `true`，否则第二次启动会删掉正在运行那份的文件。改了打包配置要实际连开两次验证。
+- Electron 的 `Notification` 要留着引用，不然被回收后点击没反应。
 - 窗口看不见时 `requestAnimationFrame` 不触发，界面不会重画。用脚本检查界面时先让窗口可见。
 
 ## 文档

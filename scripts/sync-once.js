@@ -12,7 +12,7 @@ if (!isZone(zone)) {
 const started = Date.now();
 const seconds = () => `${((Date.now() - started) / 1000).toFixed(1)} 秒`;
 let first = true;
-const { store, refresh } = openZone(resolveDataDir(), zone, {
+const { store, refresh, settle } = openZone(resolveDataDir(), zone, {
   onChange: () => {
     if (first) console.log(`${zone} 总览就绪：${seconds()}`);
     first = false;
@@ -22,6 +22,7 @@ const { store, refresh } = openZone(resolveDataDir(), zone, {
   }
 });
 await refresh();
+await settle();
 
 const snapshot = buildSnapshot(store, { zone });
 const sum = (rows) => rows.reduce((n, r) => n + r[5] + r[6] + r[7] + r[8], 0);

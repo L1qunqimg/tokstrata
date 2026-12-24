@@ -19,9 +19,9 @@ const codexQuota = new CodexQuota();
 
 const actions = {
   snapshot: ({ modelRules }) => buildSnapshot(source.store, { zone, modelRules }),
-  turns: ({ tool, id, modelRules }) => readTurns(tool, id, { modelRules }),
+  turns: ({ tool, id, related, modelRules }) => readTurns(tool, id, { related, modelRules }),
   refresh: () => source.refresh(),
-  importData: ({ from }) => importData(from, dataDir, zone),
+  importData: ({ from }) => { try { return importData(from, dataDir, zone); } finally { source.reset(); } },
   claudeWindow: () => claudeWindow.read(),
   codexQuota: () => codexQuota.read()
 };

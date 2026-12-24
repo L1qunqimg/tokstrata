@@ -9,6 +9,7 @@ const READERS = { claude: claudeTurns, codex: codexTurns, antigravity: antigravi
 
 /**
  * 某个会话每一轮用了多少，打开会话详情时现读日志，不存数据库。
+ * related 是并进这个会话的其他日志编号，只有子代理和续写另存文件的工具（Codex）用得到。
  * status：ok；missing 日志已经没了；no-usage 日志里没写用量；unsupported 这个工具还不支持。
  */
 export function readTurns(tool, id, { modelRules = '', ...options } = {}) {

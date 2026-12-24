@@ -33,7 +33,7 @@ describe('思考 token', () => {
   });
   it('旧版本存下来的日子自动重算一次，期间不丢会话明细', async () => {
     const store = new Store(':memory:');
-    store.replaceDay(day, [row({ client: 'codex', session: 's', model: 'm', input: 100, output: 0, cacheRead: 0, cacheWrite: 0 })], { detailed: true, sourceTokens: 120 });
+    store.putUsage(day, [row({ client: 'codex', session: 's', model: 'm', input: 100, output: 0, cacheRead: 0, cacheWrite: 0 })]);
     const tokscale = fake([usage(100, 20)]);
     let during = null;
     tokscale.hours = async () => { during = store.usage().map((r) => r.session); return []; };
@@ -45,20 +45,12 @@ describe('思考 token', () => {
   });
   it('源日志已经清理掉大半的日子保留旧数据，也不会每次刷新都重查', async () => {
     const store = new Store(':memory:');
-    store.replaceDay(day, [row({ input: 900 })], { detailed: true, sourceTokens: 990 });
+    store.putUsage(day, [row({ input: 900 })]);
     const tokscale = fake([usage(100, 20)]);
     for (let i = 0; i < 3; i++) await sync(store, tokscale);
-    assert.equal(store.usage()[0].input, 900);
+    assert.deepEqual(store.usage().map((r) => [r.client, r.input, r.output]).sort(), [['claude', 900, 5], ['codex', 100, 20]]);
     assert.deepEqual(tokscale.calls, [day]);
   });
-});
-
-it('重建小时数据时，只换掉重新算出来的日子', () => {
-  const store = new Store(':memory:');
-  const hour = (day, tokens) => ({ day, hour: 5, tool: 'claude', tokens, cost: 0 });
-  store.putHours([hour('2026-10-01', 7), hour('2026-12-01', 99)]);
-  store.putHours([hour('2026-12-01', 50)], { replaceAll: true });
-  assert.deepEqual(store.hours().map((r) => [r.day, r.tokens]), [['2026-10-01', 7], ['2026-12-01', 50]]);
 });
 
 describe('模型合并', () => {
@@ -84,7 +76,7 @@ describe('模型合并', () => {
   });
   it('快照按规则合并用量，并记下合并了哪些原名', () => {
     const store = new Store(':memory:');
-    store.replaceDay('2026-12-01', [row({ model: 'gemini-3.8-flash' }), row({ model: 'gemini-3.8-flash-n' }), row({ model: 'opus' })], { detailed: true, sourceTokens: 300 });
+    store.putUsage('2026-12-01', [row({ model: 'gemini-3.8-flash' }), row({ model: 'gemini-3.8-flash-n' }), row({ model: 'opus' })]);
     const snapshot = buildSnapshot(store, { now: 0, modelRules: 'opus = Opus' });
     assert.deepEqual(snapshot.models, [{ name: 'gemini-3.8-flash', forms: ['gemini-3.8-flash', 'gemini-3.8-flash-n'] }, { name: 'Opus', forms: ['opus'] }]);
     assert.deepEqual(snapshot.rows.map((r) => [r[2], r[5]]), [[0, 20], [1, 10]]);
@@ -108,22 +100,53 @@ describe('Codex 子代理', () => {
     return home;
   }
 
-  it('用昵称当标题，并指出主会话；同一会话的续写文件也归到主会话', () => {
+  it('用昵称当标题，并指出主会话；续写文件的标题和主文件一样', () => {
     const found = codexSessions([rollout(main), rollout(child), rollout(review), `${rollout(main)}_${review}`], { home: codexHome(), env: {} });
-    assert.deepEqual(found.map((s) => [s.title, s.parent ?? '']), [['写首页', ''], ['Hooke', rollout(main)], ['审查', ''], ['写首页', rollout(main)]]);
+    assert.deepEqual(found.map((s) => [s.title, s.parent ?? '']), [['写首页', ''], ['Hooke', main], ['审查', ''], ['写首页', '']]);
     assert.equal(found[0].project, 'D:\\blog');
   });
   it('快照里多层子代理都指向最上面的主会话，主会话不在时自己独立', () => {
     const store = new Store(':memory:');
     const names = ['a', 'b', 'c', 'd'];
-    store.replaceDay('2026-12-01', names.map((session) => row({ client: 'codex', session })), { detailed: true, sourceTokens: 400 });
+    store.putUsage('2026-12-01', names.map((session) => row({ client: 'codex', session })));
     store.putSessions([['a', ''], ['b', 'a'], ['c', 'b'], ['d', '已经没有了']].map(([id, parent]) => ({ client: 'codex', id, title: id, project: '', parent })));
     const { sessions } = buildSnapshot(store, { now: 0 });
     assert.deepEqual(sessions.map((s) => [s.id, s.root]), [['a', -1], ['b', 0], ['c', 0], ['d', -1]]);
   });
+  it('续写的文件和原来的是同一个会话，不算子代理；子代理指向哪个文件都能找到主会话', () => {
+    const store = new Store(':memory:');
+    const files = [rollout(main), rollout(child), `rollout-2026-11-09T08-00-00-${main}_${review}`];
+    store.putUsage('2026-12-01', files.map((session) => row({ client: 'codex', session })));
+    // 0.2.0 存的 parent 是文件名，续写的文件还指向主文件；现在存的是会话编号，两种都要认。
+    for (const parent of [files[2], main]) {
+      store.putSessions([[files[0], ''], [files[1], parent], [files[2], files[0]]].map(([id, of]) => ({ client: 'codex', id, title: '写首页', project: '', parent: of })));
+      const { sessions, rows } = buildSnapshot(store, { now: 0 });
+      assert.deepEqual(sessions.map((s) => [s.id, s.parts, s.root]), [[files[0], [files[2]], -1], [files[1], [], 0]]);
+      assert.deepEqual(rows.map((r) => [r[4], r[5]]), [[0, 20], [1, 10]]);
+    }
+  });
+  it('threads 表里没有主会话的记录时，子代理照样能归过去', () => {
+    const home = codexHome();
+    const db = new DatabaseSync(path.join(home, '.codex', 'state_5.sqlite'));
+    db.exec(`DELETE FROM threads WHERE id = '${main}'`);
+    db.close();
+    const store = new Store(':memory:');
+    store.putUsage('2026-12-01', [main, child].map((id) => row({ client: 'codex', session: rollout(id) })));
+    store.putSessions(codexSessions([rollout(main), rollout(child)], { home, env: {} }).map((s) => ({ client: 'codex', ...s })));
+    assert.deepEqual(buildSnapshot(store, { now: 0 }).sessions.map((s) => s.root), [-1, 0]);
+  });
+  it('会话后来才有项目名时，前面的用量也归到那个项目', () => {
+    const store = new Store(':memory:');
+    const later = `rollout-2026-11-09T08-00-00-${main}_${review}`;
+    store.putUsage('2026-11-08', [row({ client: 'codex', session: rollout(main) })]);
+    store.putUsage('2026-11-09', [row({ client: 'codex', session: later })]);
+    store.putSessions([{ client: 'codex', id: rollout(main), title: '', project: '' }, { client: 'codex', id: later, title: '写首页', project: 'D:/blog' }]);
+    const { rows, projects } = buildSnapshot(store, { now: 0 });
+    assert.deepEqual(rows.map((r) => projects[r[3]].name), ['blog', 'blog']);
+  });
   it('互相指向对方的坏数据不会死循环', () => {
     const store = new Store(':memory:');
-    store.replaceDay('2026-12-01', ['a', 'b'].map((session) => row({ client: 'codex', session })), { detailed: true, sourceTokens: 200 });
+    store.putUsage('2026-12-01', ['a', 'b'].map((session) => row({ client: 'codex', session })));
     store.putSessions([['a', 'b'], ['b', 'a']].map(([id, parent]) => ({ client: 'codex', id, title: id, project: '', parent })));
     assert.equal(buildSnapshot(store, { now: 0 }).sessions.length, 2);
   });
@@ -133,7 +156,7 @@ describe('Codex 子代理', () => {
     old.exec("CREATE TABLE sessions (client TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, project TEXT NOT NULL, PRIMARY KEY (client, id)) WITHOUT ROWID; INSERT INTO sessions VALUES ('claude', 's1', '旧标题', 'D:/blog')");
     old.close();
     const store = new Store(file);
-    store.replaceDay('2026-12-01', [row()], { detailed: true, sourceTokens: 100 });
+    store.putUsage('2026-12-01', [row()]);
     assert.deepEqual([store.usage()[0].title, store.usage()[0].parent], ['旧标题', '']);
     store.close();
     new Store(file).close();

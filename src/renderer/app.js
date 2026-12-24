@@ -10,47 +10,43 @@ import { quotaPanel } from './panels/quota.js';
 import { openSession } from './panels/session.js';
 import { openSettings, rulesNote } from './panels/settings.js';
 import { drawSummary } from './panels/summary.js';
-import { stepRange } from './range.js';
+import { PRESETS, presetRange, stepRange } from './range.js';
 import { sampleBridge } from './sample.js';
 
 const $ = (id) => document.getElementById(id);
 const bridge = window.strata ?? sampleBridge();
 const noFilters = () => ({ tool: null, model: null, project: null });
 
-const state = { preset: 'month', from: 0, to: 0, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '' };
+const state = { preset: 'month', from: 0, to: 0, span: null, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '' };
 let data = new Data({ base: null, now: Date.now(), tools: [], models: [], projects: [], sessions: [], rows: [], hours: [] });
 let status = { busy: true, quotas: { claude: { status: 'off', windows: [], estimate: null }, antigravity: { status: 'loading', windows: [] }, codex: { asOf: null, windows: [] } }, progress: { done: 0, total: 0 }, error: null, settings: { plans: {}, modelRules: '' }, language: 'zh-CN', dataDir: '', version: '' };
 let refreshing = false;
 const busy = () => refreshing || status.busy;
 
 const format = (v) => (state.metric === 'cost' ? dollars(v) : tokens(v));
-const view = () => ({ data, state, status, limits: status.quotas.claude.windows, format });
+const view = () => ({ data, state, status, format });
 const lists = { tool: $('tools'), model: $('models'), project: $('projects'), sessions: $('sessions') };
-
-const PRESETS = {
-  today: () => [data.today, data.today],
-  week: () => [data.today - 6, data.today],
-  days30: () => [data.today - 29, data.today],
-  month: () => [data.monthStart(), data.today],
-  lastMonth: () => [data.monthStart(-1), data.monthStart() - 1],
-  all: () => [0, data.today]
-};
 
 const clamp = (day) => Math.max(0, Math.min(data.today, day));
 
-function setRange(a, b, preset = null) {
+function setRange(a, b, preset = null, span = null) {
   state.from = clamp(Math.min(a, b));
   state.to = clamp(Math.max(a, b));
-  state.preset = preset;
+  Object.assign(state, { preset, span });
   draw();
 }
-const usePreset = (id) => setRange(...PRESETS[id](), id);
+function usePreset(id) {
+  const range = presetRange(data, id);
+  if (range) setRange(...range, id);
+}
 
-/** 前后翻一段。正好翻到某个快捷范围时，那个按钮也跟着亮起来。 */
+/** 前后翻一段。正好翻到某个快捷范围时，那个按钮也跟着亮起来；7 号的“7 天”和“本月”是同一段，看是按什么翻的。 */
 function step(direction) {
-  const range = data.rows.length ? stepRange(data, state, direction) : null;
-  if (!range) return;
-  setRange(...range, Object.keys(PRESETS).find((id) => String(PRESETS[id]().map(clamp)) === String(range)) ?? null);
+  const next = data.rows.length ? stepRange(data, state, direction) : null;
+  if (!next) return;
+  const { from, to, span } = next;
+  const preset = (span === 'month' ? ['month', 'lastMonth'] : ['today', 'week', 'days30']).find((id) => String(presetRange(data, id)) === String([from, to]));
+  setRange(from, to, preset, span);
 }
 
 /** 固定文字写在 index.html 的 data-t* 属性里，换语言时统一替换。 */
@@ -65,7 +61,7 @@ function translatePage() {
 }
 
 function drawHeader() {
-  $('presets').innerHTML = Object.keys(PRESETS).map((id) => `<button data-preset="${id}" aria-pressed="${state.preset === id}">${t(`preset.${id}`)}</button>`).join('');
+  $('presets').innerHTML = PRESETS.map((id) => `<button data-preset="${id}" aria-pressed="${state.preset === id}"${presetRange(data, id) ? '' : ' disabled'}>${t(`preset.${id}`)}</button>`).join('');
   const [from, to] = [data.date(state.from), data.date(state.to)];
   $('span').textContent = state.from === state.to ? t('date.full', from) : t('date.span', t('date.long', from), t('date.long', to), state.to - state.from + 1);
   $('back').disabled = !stepRange(data, state, -1);
@@ -116,7 +112,7 @@ function draw() { frame ||= requestAnimationFrame(() => { frame = 0; paint(); })
 async function reload() {
   const before = data;
   data = new Data(await bridge.snapshot());
-  if (state.preset) [state.from, state.to] = PRESETS[state.preset]().map(clamp);
+  if (state.preset) [state.from, state.to] = presetRange(data, state.preset) ?? [0, 0];
   else {
     // 新读到更早的记录时起点会前移，保持选中的日期不变。
     [state.from, state.to] = [state.from, state.to].map((day) => clamp(data.indexOf(before.date(day))));
@@ -211,7 +207,7 @@ function bind() {
     const sort = e.target.closest('[data-sort]');
     const session = e.target.closest('[data-session]');
     if (row) toggleFilter(row.dataset.dim, Number(row.dataset.k));
-    else if (sort) { state.sort = sort.dataset.sort; draw(); } else if (session) openSession($('dialog'), data, Number(session.dataset.session), bridge.turns);
+    else if (sort) { state.sort = sort.dataset.sort; draw(); } else if (session) openSession($('dialog'), view(), Number(session.dataset.session), bridge.turns);
   });
   document.addEventListener('click', (e) => {
     const { action, tool } = e.target.dataset ?? {};

@@ -1,5 +1,5 @@
 import { t } from '../shared/i18n/index.js';
-import { COL, groupBy, valueOf } from './data.js';
+import { COL, groupBy, tokensOf, valueOf } from './data.js';
 
 export const mondayFirst = (d) => (d.getUTCDay() + 6) % 7;
 
@@ -37,13 +37,16 @@ export function calendarDays(data, state) {
   return groupBy(data.rowsIn(state.from, state.to, state.filters), COL.day, valueOf(state.metric));
 }
 
-/** 连续有用量的天数：最长的一段，和到最后一天为止的这一段。最后一天可能还没开始用，不算断。 */
-export function streaks(days, { from, to }) {
+/**
+ * 连续有用量的天数：最长的一段，和到今天为止的这一段。今天可能还没开始用，不算断；看的是过去的时间时没有“现在”，current 是 0。
+ * 有没有用一律看 token，没有标价的模型费用是 0，也算用了。
+ */
+export function streaks(data, { from, to, filters }) {
+  const days = groupBy(data.rowsIn(from, to, filters), COL.day, tokensOf);
   const used = (day) => days.get(day) > 0;
   let best = 0;
   for (let day = from, run = 0; day <= to; day++) best = Math.max(best, run = used(day) ? run + 1 : 0);
-  let end = used(to) ? to : to - 1;
   let current = 0;
-  while (end >= from && used(end)) { current++; end--; }
+  if (to === data.today) for (let day = used(to) ? to : to - 1; day >= from && used(day); day--) current++;
   return { best, current };
 }

@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('strata', {
   snapshot: () => ipcRenderer.invoke('snapshot'),
   status: () => ipcRenderer.invoke('status'),
   refresh: () => ipcRenderer.invoke('refresh'),
-  turns: (tool, id) => ipcRenderer.invoke('turns', { tool, id }),
+  turns: (tool, ids) => ipcRenderer.invoke('turns', { tool, ids }),
   openUsagePage: (tool) => ipcRenderer.invoke('usage-page', tool),
   openDataFolder: () => ipcRenderer.invoke('data-folder'),
   importData: () => ipcRenderer.invoke('import-data'),

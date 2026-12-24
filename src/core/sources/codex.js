@@ -2,10 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { sessionKey } from '../normalize.js';
 
-/** tokscale 给的编号是 rollout 文件名，里面第一个 UUID 才是会话编号；同一会话的续写文件后面还会再带一个。 */
-const THREAD = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_[0-9a-f-]{36})?$/i;
-const rolloutName = (file) => String(file ?? '').match(/([^\\/]+?)\.jsonl(?:\.zst)?$/)?.[1] ?? '';
 
 function threadNames(root) {
   const names = new Map();
@@ -32,7 +30,7 @@ function threads(root) {
   return rows;
 }
 
-/** 子代理的 source 是一段 JSON，里面写着是谁派出来的；普通会话的 source 只是 vscode、cli 这样的词。 */
+/** 子代理的 source 是一段 JSON，里面写着派出它的会话编号；普通会话的 source 只是 vscode、cli 这样的词。 */
 function spawnedBy(row) {
   try { return JSON.parse(row.source).subagent.thread_spawn.parent_thread_id; } catch { return null; }
 }
@@ -42,12 +40,11 @@ export function codexSessions(ids, { home = os.homedir(), env = process.env } = 
   const names = threadNames(root);
   const rows = threads(root);
   return ids.map((id) => {
-    const thread = id.match(THREAD)?.[1];
+    const thread = sessionKey(id);
     const row = rows.get(thread);
-    const main = rolloutName(rows.get(spawnedBy(row) ?? thread)?.rollout_path);
     return {
       id, title: names.get(thread) || row?.title || row?.agent_nickname || '',
-      project: (row?.cwd ?? '').replace(/^\\\\\?\\/, ''), parent: main === id ? '' : main
+      project: (row?.cwd ?? '').replace(/^\\\\\?\\/, ''), parent: spawnedBy(row) ?? ''
     };
   });
 }

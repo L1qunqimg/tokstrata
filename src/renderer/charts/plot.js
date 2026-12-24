@@ -26,12 +26,21 @@ function hourlyBins({ data, state }) {
   return { bins, unit: DAY / 24, start: +data.date(state.from) };
 }
 
-function dailyBins({ data, state, limits }) {
+/**
+ * 图上标哪个额度窗口：筛了工具就标它的，没筛时标 Claude 的。单日图标 5 小时，其余标每周；同时有几组时标用得最多的。
+ */
+function limitShown({ data, state, status }, kind) {
+  const id = state.filters.tool ?? 'claude';
+  const [window] = (status.quotas[id]?.windows ?? []).filter((w) => w.kind === kind && w.end > Date.now()).sort((a, b) => b.used - a.used);
+  const tool = data.find('tool', id);
+  return window && tool >= 0 ? { ...window, color: data.color('tool', tool) } : null;
+}
+
+function dailyBins({ data, state }, weekly) {
   const length = state.to - state.from + 1;
   const size = length > 120 ? 7 : 1;
   const first = state.from - (size === 7 ? mondayFirst(data.date(state.from)) : 0);
   // 选区到今天为止时，把横轴延长到每周额度重置那天，能看出还剩多久。
-  const weekly = limits.find((w) => w.id === 'claude-7d');
   const tail = weekly && size === 1 && state.to === data.today && length <= 45 ? Math.max(0, data.indexOf(data.wall(weekly.end)) - data.today) : 0;
   const n = Math.ceil((state.to + tail - first + 1) / size);
   const every = Math.max(1, Math.ceil(n / 12));
@@ -48,21 +57,23 @@ function dailyBins({ data, state, limits }) {
 }
 
 function quotaLane(data, window, { x, right, base }) {
+  const { color } = window;
   const from = Math.max(LEFT, x(+data.wall(window.start)));
   const to = Math.min(right, x(+data.wall(window.end)));
   if (to <= from) return '';
   const atEnd = from > right * 0.6;
-  return `<rect x="${from}" y="18" width="${to - from}" height="${base - 18}" fill="var(--claude)" opacity=".07"/>
-    <rect x="${from}" y="18" width="${to - from}" height="8" rx="4" fill="color-mix(in srgb, var(--claude) 28%, var(--bg))"/>
-    <rect x="${from}" y="18" width="${((to - from) * window.used) / 100}" height="8" rx="4" fill="var(--claude)"/>
+  return `<rect x="${from}" y="18" width="${to - from}" height="${base - 18}" fill="${color}" opacity=".07"/>
+    <rect x="${from}" y="18" width="${to - from}" height="8" rx="4" fill="color-mix(in srgb, ${color} 28%, var(--bg))"/>
+    <rect x="${from}" y="18" width="${((to - from) * window.used) / 100}" height="8" rx="4" fill="${color}"/>
     <text class="strong" x="${atEnd ? to : from}" y="10" text-anchor="${atEnd ? 'end' : 'start'}">${esc(t('quota.lane', limitName(window), window.used))}</text>`;
 }
 
 function trend(view, width, height) {
-  const { data, state, limits, format } = view;
+  const { data, state, format } = view;
   const { filters, metric } = state;
   const single = state.from === state.to && state.by === 'tool' && filters.model === null && filters.project === null;
-  const { bins, unit, start } = single ? hourlyBins(view) : dailyBins(view);
+  const limit = limitShown(view, single ? '5h' : '7d');
+  const { bins, unit, start } = single ? hourlyBins(view) : dailyBins(view, limit);
   const top = 40;
   const base = height - 24;
   const step = (width - LEFT) / bins.length;
@@ -80,8 +91,7 @@ function trend(view, width, height) {
   out.push(`<line class="grid" x1="${LEFT}" x2="${width}" y1="${base}" y2="${base}"/>`);
 
   const live = state.to === data.today && unit <= DAY;
-  const lane = live && (filters.tool === null || filters.tool === 'claude') && limits.find((w) => w.id === (single ? 'claude-5h' : 'claude-7d'));
-  if (lane) out.push(quotaLane(data, lane, { x, right: width, base }));
+  if (live && limit) out.push(quotaLane(data, limit, { x, right: width, base }));
 
   bins.forEach((bin, i) => {
     const keys = order.filter((k) => bin.parts.get(k) > 0);
@@ -94,7 +104,9 @@ function trend(view, width, height) {
     });
     if (bin.tick) out.push(`<text class="num" x="${LEFT + (i + 0.5) * step}" y="${height - 6}" text-anchor="middle">${bin.tick}</text>`);
   });
-  if (live && bins.length > 1) out.push(`<line class="now" x1="${x(+data.now)}" x2="${x(+data.now)}" y1="18" y2="${base}"/>`);
+  // 两次刷新之间这条线也要跟着走；过了零点还没刷新时停在今天末尾。
+  const now = x(Math.min(+data.wall(Date.now()), +data.date(data.today + 1)));
+  if (live && bins.length > 1) out.push(`<line class="now" x1="${now}" x2="${now}" y1="18" y2="${base}"/>`);
   bins.forEach((_, i) => out.push(`<rect class="hit" data-i="${i}" x="${LEFT + i * step}" y="${top - 8}" width="${step}" height="${base - top + 8}"/>`));
 
   return {
@@ -143,20 +155,26 @@ function rhythm({ data, state, format }, width, height) {
   };
 }
 
+/** 格子再小就看不清了。 */
+const CELL = 9;
+
 function calendar({ data, state, format }, width, height) {
   const shift = mondayFirst(data.start);
-  const weeks = Math.ceil((data.today + 1 + shift) / 7);
+  const all = Math.ceil((data.today + 1 + shift) / 7);
+  // 历史太长、一屏放不下时，只画到所选时间末尾为止的这些周。
+  const weeks = Math.min(all, Math.max(1, Math.floor((width - LEFT) / CELL)));
+  const skip = Math.min(all - weeks, Math.max(0, Math.floor((state.to + shift) / 7) - weeks + 1));
   const size = Math.min(40, (width - LEFT) / weeks, (height - 30) / 7);
   const shade = shades(data, state);
   const days = calendarDays(data, state);
   const max = Math.max(1e-9, ...days.values());
   const peak = [...days].reduce((best, day) => (day[1] > best[1] ? day : best), [-1, 0]);
-  const { best, current } = streaks(days, state);
+  const { best, current } = streaks(data, state);
   const inRange = (i) => i >= state.from && i <= state.to;
   const out = [];
   let month = -1;
-  for (let i = 0; i <= data.today; i++) {
-    const week = Math.floor((i + shift) / 7);
+  for (let i = Math.max(0, skip * 7 - shift); i <= Math.min(data.today, (skip + weeks) * 7 - shift - 1); i++) {
+    const week = Math.floor((i + shift) / 7) - skip;
     const row = (i + shift) % 7;
     const date = data.date(i);
     if (row === 0 && date.getUTCMonth() !== month) {
@@ -175,7 +193,7 @@ function calendar({ data, state, format }, width, height) {
       return tipTable(title, [[shade(1), t(days.get(i) ? 'chart.usage' : 'chart.noUsage'), days.get(i) ?? 0]], format);
     },
     pick: (i) => [i, i],
-    note: `${scale(shade)}<span>${[peak[0] < 0 ? '' : t('calendar.peak', t('date.full', data.date(peak[0])), format(peak[1])), t('calendar.streak', best, current), t('calendar.note')].join(' ').trim()}</span>`
+    note: `${scale(shade)}<span>${[peak[0] < 0 ? '' : t('calendar.peak', t('date.full', data.date(peak[0])), format(peak[1])), t('calendar.streak', best, current), t('calendar.note'), weeks < all ? t('calendar.cut', weeks) : ''].join(' ').trim()}</span>`
   };
 }
 
