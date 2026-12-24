@@ -5,7 +5,8 @@ import { isScratch } from '../normalize.js';
 
 const TITLE_TYPES = ['custom-title', 'ai-title', 'summary'];
 
-function indexFiles(root) {
+/** 会话编号到日志文件的对照。 */
+export function indexFiles(root) {
   const files = new Map();
   if (!existsSync(root)) return files;
   for (const dir of readdirSync(root, { withFileTypes: true })) {

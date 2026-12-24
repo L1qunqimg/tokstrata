@@ -33,11 +33,11 @@ export function startEngine({ dataDir, zone }, on) {
 
   return {
     zone,
-    call(action) {
+    call(action, detail) {
       if (dead) return Promise.reject(dead);
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject });
-        worker.postMessage({ id: next, action });
+        worker.postMessage({ id: next, action, detail });
       });
     },
     stop() {

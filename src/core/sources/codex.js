@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** tokscale 给的编号是 rollout 文件名，里面第一个 UUID 才是会话编号；同一会话的续写文件后面还会再带一个。 */
+const THREAD = /([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_[0-9a-f-]{36})?$/i;
+const rolloutName = (file) => String(file ?? '').match(/([^\\/]+?)\.jsonl(?:\.zst)?$/)?.[1] ?? '';
 
 function threadNames(root) {
   const names = new Map();
@@ -24,19 +26,28 @@ function threads(root) {
   let db;
   try {
     db = new DatabaseSync(path.join(root, files[0]), { readOnly: true });
-    for (const row of db.prepare('SELECT id, cwd, title FROM threads').all()) rows.set(row.id, row);
+    // 各版本的字段不一样，取整行再按名字读，缺了哪个字段都不会报错。
+    for (const row of db.prepare('SELECT * FROM threads').all()) rows.set(row.id, row);
   } catch { /* 表结构变了就只用 session_index 里的标题 */ } finally { db?.close(); }
   return rows;
 }
 
-/** tokscale 给的编号是 rollout 文件名，末尾的 UUID 才是会话编号。 */
+/** 子代理的 source 是一段 JSON，里面写着是谁派出来的；普通会话的 source 只是 vscode、cli 这样的词。 */
+function spawnedBy(row) {
+  try { return JSON.parse(row.source).subagent.thread_spawn.parent_thread_id; } catch { return null; }
+}
+
 export function codexSessions(ids, { home = os.homedir(), env = process.env } = {}) {
   const root = env.CODEX_HOME || path.join(home, '.codex');
   const names = threadNames(root);
   const rows = threads(root);
   return ids.map((id) => {
-    const uuid = id.match(UUID)?.[0];
-    const row = rows.get(uuid);
-    return { id, title: names.get(uuid) ?? row?.title ?? '', project: (row?.cwd ?? '').replace(/^\\\\\?\\/, '') };
+    const thread = id.match(THREAD)?.[1];
+    const row = rows.get(thread);
+    const main = rolloutName(rows.get(spawnedBy(row) ?? thread)?.rollout_path);
+    return {
+      id, title: names.get(thread) || row?.title || row?.agent_nickname || '',
+      project: (row?.cwd ?? '').replace(/^\\\\\?\\/, ''), parent: main === id ? '' : main
+    };
   });
 }

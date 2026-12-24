@@ -1,7 +1,7 @@
 import { t } from '../shared/i18n/index.js';
 import { COL, groupBy, valueOf } from './data.js';
 
-const mondayFirst = (d) => (d.getUTCDay() + 6) % 7;
+export const mondayFirst = (d) => (d.getUTCDay() + 6) % 7;
 
 /**
  * 作息图的数据。选 7 天以内时一行就是一天；更长时按周几合并，
@@ -35,4 +35,15 @@ export function rhythmGrid(data, state) {
 /** 日历图的数据：只含所选时间内的日子，其余日子不返回，由界面画成空格子。 */
 export function calendarDays(data, state) {
   return groupBy(data.rowsIn(state.from, state.to, state.filters), COL.day, valueOf(state.metric));
+}
+
+/** 连续有用量的天数：最长的一段，和到最后一天为止的这一段。最后一天可能还没开始用，不算断。 */
+export function streaks(days, { from, to }) {
+  const used = (day) => days.get(day) > 0;
+  let best = 0;
+  for (let day = from, run = 0; day <= to; day++) best = Math.max(best, run = used(day) ? run + 1 : 0);
+  let end = used(to) ? to : to - 1;
+  let current = 0;
+  while (end >= from && used(end)) { current++; end--; }
+  return { best, current };
 }

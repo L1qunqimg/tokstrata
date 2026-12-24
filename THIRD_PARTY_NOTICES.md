@@ -1,10 +1,33 @@
-# 第三方声明
+# 第三方声明 / Third-party notices
 
 ## tokscale
 
 - 来源：https://github.com/junhoyeo/tokscale
-- 协议：MIT，Copyright (c) 2025 Junho Yeo
-- 用法：作为 npm 依赖 `@tokscale/cli` 调用，负责读取各工具的日志和折算价格，没有修改它的代码。
+- 用法：作为 npm 依赖 `@tokscale/cli` 调用，负责读取各工具的日志和折算价格，没有修改它的代码。安装版和免安装版里带有它的可执行文件，协议原文如下。
+
+```text
+MIT License
+
+Copyright (c) 2025 Junho Yeo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Token Monitor
 
@@ -14,5 +37,10 @@
   - `src/core/quota/claude.js`：Claude 额度接口的地址、请求头和字段含义。
   - `src/core/quota/antigravity.js`：调用 `agy` 查额度的参数和版本界限。
   - `src/core/sources/antigravity.js`：从 `conversation_summaries.db` 读取会话标题和所属项目。
+- 会话逐轮明细、订阅费对比、托盘里显示额度这几项只参考了它的功能介绍，代码是独立写的。
 
 以后如果直接拷贝它的文件，请放进 `src/vendor/token-monitor/`，保留原文件头，并把完整的 MIT 协议文本附在这里。
+
+## Electron
+
+安装版和免安装版基于 [Electron](https://www.electronjs.org/)，它和 Chromium 的协议文本在安装目录的 `LICENSE.electron.txt` 和 `LICENSES.chromium.html` 里。

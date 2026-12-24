@@ -12,20 +12,21 @@
 <header>
   <h1>TokStrata</h1>
   <div class="seg" id="presets" role="group" data-t-label="preset.label"></div>
-  <span class="dim" id="span"></span>
-  <div id="chips"></div>
+  <div class="span"><button class="act" id="back" data-t-label="range.back" data-t-title="range.backKey">‹</button><span class="dim" id="span"></span><button class="act" id="forward" data-t-label="range.forward" data-t-title="range.forwardKey">›</button></div>
   <span class="dim" id="state" role="status"></span>
   <div class="seg" id="metric" role="group" data-t-label="metric.label"><button data-v="tokens" data-t="metric.tokens"></button><button data-v="cost" data-t="metric.cost"></button></div>
-  <button class="act" id="refresh" data-t="action.refresh"></button>
+  <div class="acts"><button class="act" id="refresh" data-t="action.refresh" data-t-title="action.refreshKey"></button>
   <button class="act" id="export" data-t="action.export"></button>
-  <button class="act" id="settings" data-t="action.settings"></button>
+  <button class="act" id="settings" data-t="action.settings"></button></div>
 </header>
 <div id="over" data-t-label="overview.label"></div>
+<div id="quota"></div>
 <section class="mid">
   <div class="sum" id="sum"></div>
   <div class="chart">
     <div class="tools">
       <div class="seg" id="view" role="group" data-t-label="view.label"><button data-v="trend" data-t="view.trend"></button><button data-v="rhythm" data-t="view.rhythm"></button><button data-v="calendar" data-t="view.calendar"></button></div>
+      <div id="chips"></div>
       <div class="seg" id="by" role="group" data-t-label="by.label"><button data-v="tool" data-t="by.tool"></button><button data-v="model" data-t="by.model"></button><button data-v="project" data-t="by.project"></button></div>
     </div>
     <div id="plot"></div>
@@ -36,10 +37,10 @@
   <div class="pane"><div><h2 data-t="panel.tool"></h2></div><div class="list" id="tools"></div></div>
   <div class="pane"><div><h2 data-t="panel.model"></h2></div><div class="list" id="models"></div></div>
   <div class="pane"><div><h2 data-t="panel.project"></h2></div><div class="list" id="projects"></div></div>
-  <div class="pane"><div><h2 data-t="panel.sessions"></h2><input type="search" id="search" data-t-placeholder="search.placeholder" data-t-label="search.label"></div><div class="list" id="sessions"></div></div>
+  <div class="pane"><div><h2 data-t="panel.sessions"></h2><input type="search" id="search" data-t-placeholder="search.placeholder" data-t-label="search.label" data-t-title="search.key"></div><div class="list" id="sessions"></div></div>
 </section>
 <div id="welcome" hidden><p id="welcome-text"></p></div>
-<div id="tip" hidden></div>
+<div id="tip" popover="manual"></div>
 <dialog id="dialog"></dialog>
 </body>
 </html>

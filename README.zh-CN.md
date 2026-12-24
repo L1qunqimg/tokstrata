@@ -1,0 +1,141 @@
+<img src="assets/icon.png" width="76" alt="">
+
+# TokStrata
+
+[English](README.md) | 简体中文
+
+看清 AI 编程工具的 token 都用在哪了。Claude Code、Codex、Antigravity、WorkBuddy 等工具本来就会在你的电脑上记用量日志，TokStrata 把它们读出来，放到同一条时间轴上。用量数据不会离开你的电脑。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-CN/overview-dark.png">
+  <img src="docs/images/zh-CN/overview-light.png" alt="TokStrata 主窗口：上面是时间轴，下面依次是三个工具的额度、堆叠用量图，以及工具、模型、项目和会话的排行">
+</picture>
+
+本页截图都是示例数据。
+
+## 能回答什么问题
+
+| 想知道 | 在哪看 |
+|---|---|
+| 这个月什么用得最多，花在哪个项目上？ | 在时间轴上拖出一段，再点工具、模型或项目，整个窗口都会跟着变 |
+| 哪一次提问最费？ | 点开会话，能看到每一轮用了多少、问了什么、调用了哪些工具 |
+| 额度能不能撑到刷新？ | 时间轴下面一条就是剩余额度。用得太快时，会显示大约几点用完 |
+| 订阅值不值？ | 在设置里填上月费，和 API 价比一比 |
+| 平时都在什么时候用？ | “作息”按一周的时段看，“日历”按天看，还有连续天数和最高的一天 |
+
+<table>
+<tr>
+<td rowspan="2" width="42%"><img src="docs/images/zh-CN/turns.png" alt="会话详情：token 构成、子代理，以及每一轮用量的柱状图"><br><sub>会话详情，一轮一轮看。子代理的用量算在派出它的会话里</sub></td>
+<td><img src="docs/images/zh-CN/calendar.png" alt="只看一个工具的日历热力图"><br><sub>日历，只看一个工具</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/zh-CN/rhythm.png" alt="按星期和小时统计的用量热力图"><br><sub>最近 30 天的作息</sub></td>
+</tr>
+</table>
+
+另外还能导出 CSV。工具清理掉旧日志后，统计过的历史还在。可以按任意时区划分日期，界面有中文和英文。
+
+TokStrata 是一个用来回看几个月用量的大窗口。想要一直显示的小挂件，或者多台电脑同步，可以用 [Token Monitor](https://github.com/Javis603/token-monitor)。
+
+## 安装
+
+在 [Releases](https://github.com/L1qunqimg/tokstrata/releases) 下载：
+
+- `TokStrata-<版本>-setup.exe` 是安装版，不确定选哪个就选它。
+- `TokStrata-<版本>-portable.exe` 不用安装，双击就能用。每次打开都要先解压，所以启动慢一些。
+
+程序没有代码签名，第一次打开时 Windows 可能会拦一下，点“更多信息”，再点“仍要运行”。目前只在 Windows 11（x64）上测试过。
+
+第一次打开要扫完全部历史，一般一分钟内出现总览，会话明细再花几分钟在后台补齐。之后只读新增的部分。
+
+**以前用源码运行过，或者换了电脑？** 打开“设置”里的“导入旧数据”，选以前的 `data` 文件夹。程序会逐天比较，哪边数据多就留哪边，重复导入不会多算。这个功能是搬家用的，两台电脑同一天都用过的话，不会相加。
+
+### 从源码运行
+
+需要 Node.js 22.15 或更新版本。Windows 上可以直接双击 `TokStrata.cmd`，也可以用命令：
+
+```powershell
+npm install
+node node_modules/electron/install.js
+npm start
+```
+
+## 支持的工具
+
+| 工具 | 用量和费用 | 会话标题 | 逐轮明细 | 额度 |
+|---|---|---|---|---|
+| Claude Code | 有 | 有 | 有 | 5 小时刷新时间是推算的，准确的百分比需要登录命令行 |
+| Codex | 有 | 有 | 有 | 5 小时和每周 |
+| Antigravity | 有 | 有 | 大约 2026 年 9 月以后的会话有 | 5 小时和每周 |
+| WorkBuddy | 有 | 有 | 没有 | 没有 |
+| DeepSeek Harness、OpenCode、Kiro，以及 [tokscale 能读的其他工具](https://github.com/junhoyeo/tokscale#readme) | 有 | 没有 | 没有 | 没有 |
+
+Cursor 的用量存在它自己的服务器上，TokStrata 不会去登录。如果你已经在用 tokscale 同步 Cursor，可以在“设置”的“导入旧数据”里选 tokscale 的配置文件夹。
+
+### 额度从哪来
+
+- **Claude Code**：5 小时的刷新时间按本机的对话推算，在手机、网页或别的电脑上用过会有偏差。想看准确的百分比，需要[安装 Claude Code 命令行](https://code.claude.com/docs/en/setup)，运行 `claude auth login`，再到设置里打开“自动查询 Claude 额度”。只登录桌面版是读不到的。
+- **Codex**：Codex 写在本机日志里的最后一次记录。
+- **Antigravity**：已登录的 `agy` 命令行，需要 1.1.11 或更新版本，每 30 分钟查一次。
+
+用到 80% 和 95% 时会各通知一次。想在关掉窗口后也收到提醒，就打开“关闭窗口后继续运行”，程序会收进系统托盘，只查额度，不扫日志。
+
+## 用量怎么算
+
+- **费用**是同样的 token 按 API 价格要花多少，只是参考，不是账单。
+- **输出**包含思考 token，各个工具都一样。
+- **子代理**的用量算在派出它的会话里。
+- **模型**：Gemini 的 `-high`、`-n` 这类档位后缀会合并成同一个模型。也可以在设置里自己加规则，比如 `gpt-5.6-* = gpt-5.6`。
+- **项目**：同一个文件夹的不同写法会合成一个，比如 `E:\Blog` 和 `file:///e%3A/Blog`。
+- **订阅费**按天摊，整月正好等于月费。
+- **时区**决定用量算在哪一天。换到没用过的时区要重新统计几分钟，换回来马上就能看。
+- 按小时的图可能比每天的合计略少，因为 Codex 和 Antigravity 的小时数据里没有思考 token。
+
+## 快捷键
+
+| 按键 | 作用 |
+|---|---|
+| <kbd>←</kbd> <kbd>→</kbd> | 往前或往后翻一段，选了整月时按月翻 |
+| <kbd>/</kbd> | 搜索会话 |
+| <kbd>Esc</kbd> | 清掉筛选 |
+| <kbd>F5</kbd> | 刷新 |
+
+在时间轴上，空白处拖动是新选一段，框里拖动是平移，拖两端的手柄调整起止日期，双击看全部。
+
+## 隐私
+
+用量存在本机的 SQLite 文件里，不上传。点开会话时会现读它的日志来显示每一轮，提问内容只显示在屏幕上，不会另外保存。
+
+只有三种情况会联网：
+
+- 每天下载一次公开的模型价格。
+- 装了 `agy` 命令行时，由它自己联网查 Antigravity 额度，本程序不接触它的登录信息。可以在设置里关掉。
+- 你在设置里打开“自动查询 Claude 额度”后，会读取 Claude Code 命令行保存在本机的登录令牌，只发给 Anthropic。默认关闭。
+
+## 工作原理
+
+```mermaid
+flowchart LR
+  logs[("各工具在本机的<br>用量日志")] --> tokscale["tokscale<br>（离线）"]
+  tokscale -- "先查每天的总量" --> sync["同步"]
+  tokscale -- "再逐天补会话明细" --> sync
+  titles[("会话标题<br>和所在文件夹")] --> sync
+  sync --> db[("SQLite<br>每个时区一份")]
+  db --> window["TokStrata 窗口"]
+  logs -- "只读你点开的会话" --> turns["逐轮明细"] --> window
+  limits["额度：Codex 日志、agy 命令行、<br>打开后才查的 Anthropic"] --> window
+  limits --> tray["托盘和提醒"]
+```
+
+设计思路见 [docs/architecture.md](docs/architecture.md)，改代码前请先看 [AGENTS.md](AGENTS.md)。
+
+```powershell
+npm run demo         # 用示例数据在浏览器里看界面
+npm test             # 跑测试
+npm run screenshots  # 重新生成本页的截图
+npm run dist         # 打包安装版和免安装版
+```
+
+## 协议
+
+[MIT](LICENSE)。用量采集依赖 [tokscale](https://github.com/junhoyeo/tokscale)，部分实现参考了 [Token Monitor](https://github.com/Javis603/token-monitor)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

@@ -1,8 +1,9 @@
 {
   "name": "tokstrata",
   "productName": "TokStrata",
-  "version": "0.1.0",
-  "description": "本地 AI 编程工具的 token 用量大面板：时间轴、额度、模型、项目和会话在一个窗口里联动。",
+  "version": "0.2.0",
+  "description": "Local token usage dashboard for AI coding tools: timeline, limits, models, projects and sessions in one linked view.",
+  "author": "L1qunqimg",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -13,8 +14,22 @@
     "demo": "node scripts/demo-server.js",
     "sync": "node scripts/sync-once.js",
     "import-cache": "node scripts/import-cache.js",
-    "test": "node --test --test-reporter=spec \"tests/*.test.js\""
+    "test": "node --test --test-reporter=spec \"tests/*.test.js\"",
+    "icons": "electron scripts/icons.js",
+    "screenshots": "electron scripts/screenshots.js",
+    "dist": "electron-builder --win --x64"
   },
   "dependencies": { "@tokscale/cli": "4.27.2" },
-  "devDependencies": { "electron": "45.8.2" }
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "app.tokstrata",
+    "files": ["src/**/*", "assets/icon.ico"],
+    "extraFiles": ["LICENSE", "THIRD_PARTY_NOTICES.md"],
+    "asarUnpack": ["node_modules/@tokscale/**/*"],
+    "electronLanguages": ["en-US", "zh-CN"],
+    "npmRebuild": false,
+    "win": { "icon": "assets/icon.ico", "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "deleteAppDataOnUninstall": false, "artifactName": "TokStrata-${version}-setup.${ext}" },
+    "portable": { "artifactName": "TokStrata-${version}-portable.${ext}" }
+  }
 }

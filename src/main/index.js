@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, pr
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dataPaths, devDataDir, PROJECT_ROOT } from '../core/paths.js';
+import { dataPaths, PROJECT_ROOT, resolveDataDir } from '../core/paths.js';
 import { dueAlerts } from '../core/quota/alerts.js';
 import { readAntigravityQuota } from '../core/quota/antigravity.js';
 import { readClaudeQuota } from '../core/quota/claude.js';
@@ -12,19 +12,25 @@ import { resolveLanguage, setLanguage, t } from '../shared/i18n/index.js';
 import { limitName } from '../shared/tools.js';
 import { systemZone, wallTime } from '../shared/zone.js';
 import { startEngine } from './engine-client.js';
+import { createTray } from './tray.js';
 
 const SOURCE = path.join(PROJECT_ROOT, 'src');
 const ORIGIN = 'strata://app';
 const USAGE_PAGES = { claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage' };
+/** 窗口看不见时多久查一次额度。只读几个小文件，很轻。 */
+const QUOTA_EVERY = 5 * 60_000;
 const TITLE_BAR = { light: { color: '#e8eef0', symbolColor: '#16232a' }, dark: { color: '#1a2125', symbolColor: '#edf2f3' } };
 
-if (!app.isPackaged) app.setPath('userData', path.join(devDataDir(), 'electron'));
-const dataDir = app.isPackaged ? app.getPath('userData') : devDataDir();
+const installed = app.isPackaged ? app.getPath('userData') : undefined;
+const dataDir = resolveDataDir(installed);
+if (dataDir !== installed) app.setPath('userData', path.join(dataDir, 'electron'));
 const { settings: settingsFile, antigravityQuota: antigravityFile } = dataPaths(dataDir);
 protocol.registerSchemesAsPrivileged([{ scheme: 'strata', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 
 const HIDDEN = { status: 'hidden', windows: [] };
 let window = null;
+let tray = null;
+let quitting = false;
 let engine = null;
 let settings = loadSettings(settingsFile);
 const antigravityQuota = new PolledQuota({ file: antigravityFile, read: () => readAntigravityQuota() });
@@ -36,6 +42,7 @@ let quotas = {
 let progress = { done: 0, total: 0 };
 let lastError = null;
 let lastRefresh = 0;
+let lastQuota = 0;
 let busy = false;
 const sentAlerts = new Set();
 
@@ -44,13 +51,15 @@ const theme = () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 const zone = () => (settings.zone === 'system' ? systemZone() : settings.zone);
 const language = () => resolveLanguage(settings.language, app.getLocale());
 const problem = (error) => (error ? { code: error.code ?? 'unknown', detail: error.message } : null);
-const status = () => ({ busy, quotas, progress, error: lastError, settings, language: language(), zone: zone(), systemZone: systemZone() });
+const status = () => ({ busy, quotas, progress, error: lastError, settings, language: language(), zone: zone(), systemZone: systemZone(), dataDir, version: app.getVersion() });
 const pushStatus = () => push('status', status());
+const visible = () => Boolean(window?.isVisible() && !window.isMinimized());
 
-const setQuota = (tool, value) => { quotas = { ...quotas, [tool]: value }; pushStatus(); };
+const setQuota = (tool, value) => { quotas = { ...quotas, [tool]: value }; pushStatus(); tray?.update(quotas); };
 
 /** 三家互不等待，谁先查到先显示。 */
 async function refreshQuotas(options) {
+  lastQuota = Date.now();
   const claude = async () => {
     const official = settings.claudeQuota ? readClaudeQuota() : { status: 'off', windows: [] };
     const estimate = engine.call('claudeWindow').catch(() => null);
@@ -70,7 +79,9 @@ async function refreshQuotas(options) {
 function notifyLimits() {
   if (!settings.alerts || !Notification.isSupported()) return;
   for (const window of dueAlerts(Object.values(quotas).flatMap((quota) => quota.windows), sentAlerts)) {
-    new Notification({ title: t('alert.title', limitName(window), window.used), body: t('alert.body', new Date(wallTime(window.end, zone()))) }).show();
+    const alert = new Notification({ title: t('alert.title', limitName(window), window.used), body: t('alert.body', new Date(wallTime(window.end, zone()))) });
+    alert.on('click', showWindow);
+    alert.show();
   }
 }
 
@@ -108,6 +119,7 @@ function createWindow() {
   window = new BrowserWindow({
     width: 1440, height: 900, minWidth: 980, minHeight: 640, show: false,
     title: 'TokStrata',
+    icon: path.join(PROJECT_ROOT, 'assets', 'icon.ico'),
     backgroundColor: theme() === 'dark' ? '#20282d' : '#f4f7f8',
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? {} : { titleBarOverlay: { ...TITLE_BAR[theme()], height: 47 } }),
@@ -118,8 +130,31 @@ function createWindow() {
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.once('ready-to-show', () => window.show());
   window.on('focus', () => { if (!busy && Date.now() - lastRefresh > 60_000) refresh(); });
+  window.on('close', (event) => {
+    if (!settings.background || quitting) return;
+    event.preventDefault();
+    window.hide();
+  });
   window.on('closed', () => { window = null; });
   window.loadURL(`${ORIGIN}/index.html`);
+}
+
+function showWindow() {
+  if (!window) { createWindow(); return; }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+/** 打开后台运行时才有托盘图标。 */
+function applyBackground() {
+  if (settings.background) {
+    tray ??= createTray({ open: showWindow, refresh: () => { if (!busy) refresh({ manual: true }); }, quit: () => app.quit() });
+    tray.update(quotas);
+  } else {
+    tray?.destroy();
+    tray = null;
+  }
 }
 
 /** 界面只能读到 src/renderer 和 src/shared 里的文件。 */
@@ -135,11 +170,22 @@ function handleProtocol() {
 }
 
 function handleIpc() {
-  ipcMain.handle('snapshot', () => engine.call('snapshot'));
+  ipcMain.handle('snapshot', () => engine.call('snapshot', { modelRules: settings.modelRules }));
+  ipcMain.handle('turns', (_event, { tool, id }) => engine.call('turns', { tool: String(tool), id: String(id), modelRules: settings.modelRules }));
   ipcMain.handle('status', () => status());
   ipcMain.handle('refresh', () => refresh({ manual: true }));
   // 网址写死在主进程里，界面不能指定要打开什么。
   ipcMain.handle('usage-page', (_event, tool) => { if (Object.hasOwn(USAGE_PAGES, tool)) return shell.openExternal(USAGE_PAGES[tool]); });
+  ipcMain.handle('data-folder', () => shell.openPath(dataDir));
+  ipcMain.handle('import-data', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: t('import.title'), properties: ['openDirectory'] });
+    if (canceled) return null;
+    try {
+      const result = await engine.call('importData', { from: filePaths[0] });
+      push('changed');
+      return result;
+    } catch (error) { return { error: problem(error) }; }
+  });
   ipcMain.handle('settings', async (_event, patch) => {
     const before = settings;
     settings = mergeSettings(settings, patch);
@@ -147,6 +193,8 @@ function handleIpc() {
     setLanguage(language());
     if (settings.theme !== before.theme) nativeTheme.themeSource = settings.theme;
     if (settings.claudeQuota !== before.claudeQuota || settings.antigravityQuota !== before.antigravityQuota) refreshQuotas();
+    applyBackground();
+    if (settings.modelRules !== before.modelRules) push('changed');
     if (zone() !== engine.zone) {
       openEngine();
       push('changed');
@@ -166,8 +214,9 @@ function handleIpc() {
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.on('second-instance', () => { if (window?.isMinimized()) window.restore(); window?.focus(); });
-  app.on('window-all-closed', () => app.quit());
+  app.on('second-instance', showWindow);
+  app.on('before-quit', () => { quitting = true; });
+  app.on('window-all-closed', () => { if (!settings.background) app.quit(); });
   app.whenReady().then(() => {
     app.setAppUserModelId('app.tokstrata');
     setLanguage(language());
@@ -177,10 +226,13 @@ else {
     nativeTheme.themeSource = settings.theme;
     nativeTheme.on('updated', paintTitleBar);
     createWindow();
+    applyBackground();
     refresh();
-    // 最小化时不扫日志，恢复窗口时 focus 事件会补上。
+    // 窗口看不见时不扫日志，那是重活，恢复窗口时 focus 事件会补上；额度照常查，提醒才能准时。
     setInterval(() => {
-      if (window && !busy && !window.isMinimized() && Date.now() - lastRefresh >= settings.refreshMinutes * 60_000) refresh();
+      if (busy) return;
+      if (visible()) { if (Date.now() - lastRefresh >= settings.refreshMinutes * 60_000) refresh(); }
+      else if (Date.now() - lastQuota >= QUOTA_EVERY) refreshQuotas();
     }, 30_000);
   });
 }

@@ -1,26 +1,58 @@
+<img src="assets/icon.png" width="76" alt="">
+
 # TokStrata
 
-本机 AI 编程工具的 token 用量大面板。支持 Claude Code、Codex、Antigravity、WorkBuddy、Cursor 等工具，数据只存在你的电脑上。
+English | [简体中文](README.zh-CN.md)
 
-初版，目前只在 Windows 11 上运行过。
+See where your AI coding tokens went. TokStrata reads the usage logs that Claude Code, Codex, Antigravity, WorkBuddy and other tools already keep on your computer, and puts them on one timeline. Your usage data never leaves your computer.
 
-## 功能
-- **一条时间轴管全部**：拖选任意一段时间，走势、工具、模型、项目、会话一起跟着变。
-- **叠加筛选**：点工具、模型或项目缩小范围，比如只看 Claude Code 在某个项目里的用量。
-- **三种图**：走势、作息（一周里哪些时段用得多）、日历。
-- **会话**：搜索、排序，点开看每天用量、token 构成和用过的模型。
-- **额度**：Claude、Codex、Antigravity 的额度还剩多少、几点刷新，不用在这里登录任何账号，快用完时发通知。
-- **项目合并**：同一个目录在不同工具里的不同写法会合成一个项目。
-- **历史保留**：工具清理旧日志后，已经统计过的用量还在。
-- **时区和语言**：可以按任意时区统计每天的用量，界面有中文和英文。
-- **导出 CSV**。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/overview-dark.png">
+  <img src="docs/images/en/overview-light.png" alt="TokStrata window: a timeline on top, limits for three tools below it, then a stacked usage chart and rankings by tool, model, project and session">
+</picture>
 
-费用按 API 价格折算，只是参考，不等于订阅账单。
+Screenshots on this page use sample data.
 
-## 运行
-需要 Node.js 22.15 或更新版本。
+## What it answers
 
-Windows 上双击 `TokStrata.cmd` 就能打开，第一次会自动装好依赖。也可以用命令：
+| Question | Where to look |
+|---|---|
+| What used the most this month, and for which project? | Drag across the timeline, then select a tool, model or project. The whole window follows. |
+| Which prompt was the expensive one? | Open a session. It shows tokens for every turn, with the prompt and the tools it called. |
+| Will I run out before my limit resets? | The strip under the timeline shows what is left. If you are using it too fast, it shows when you will run out. |
+| Is my subscription worth the money? | Enter your monthly fees in Settings to compare them with API prices. |
+| When do I use these tools most? | Rhythm shows the hours of the week. Calendar shows each day, your streak and your peak. |
+
+<table>
+<tr>
+<td rowspan="2" width="42%"><img src="docs/images/en/turns.png" alt="Session details: token breakdown, subagents, and a bar chart of tokens per turn"><br><sub>Session details, turn by turn. Usage by subagents is counted with the session that started them.</sub></td>
+<td><img src="docs/images/en/calendar.png" alt="Calendar heatmap filtered to one tool"><br><sub>Calendar, filtered to one tool</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/en/rhythm.png" alt="Heatmap of usage by weekday and hour"><br><sub>Rhythm over the last 30 days</sub></td>
+</tr>
+</table>
+
+It also exports CSV, keeps your history after a tool deletes its old logs, counts days in any time zone, and comes in English and Chinese.
+
+TokStrata is a full window for looking back over months of usage. If you want a small always-visible widget or sync between computers, try [Token Monitor](https://github.com/Javis603/token-monitor).
+
+## Install
+
+Download it from [Releases](https://github.com/L1qunqimg/tokstrata/releases):
+
+- `TokStrata-<version>-setup.exe` installs the app. Choose this one if you are not sure.
+- `TokStrata-<version>-portable.exe` runs without installing. It unpacks itself every time, so it opens more slowly.
+
+The files are not code-signed, so Windows may show a warning the first time. Select **More info**, then **Run anyway**. TokStrata has only been tested on Windows 11 (x64).
+
+The first launch scans your whole history. Totals usually appear within a minute, and session details fill in over the next few minutes. After that it only reads what is new.
+
+**Moving from the source version, or from another computer?** Go to Settings > Import older data and choose the old `data` folder. Days are compared one by one and the fuller copy is kept, so importing twice never double counts. This is for moving to a new place. If two computers were both used on the same day, their usage is not added up.
+
+### Run from source
+
+You need Node.js 22.15 or later. On Windows you can double-click `TokStrata.cmd`, or run:
 
 ```powershell
 npm install
@@ -28,70 +60,82 @@ node node_modules/electron/install.js
 npm start
 ```
 
-第一次打开要先扫完全部历史日志，记录多的话约一分钟后出现总览，会话明细再花几分钟在后台补齐。之后每次刷新只补新增的部分。
+## Supported tools
 
-以前用过 tokscale 的话，可以把旧缓存导进来：
+| Tool | Usage and cost | Session titles | Turn by turn | Limits |
+|---|---|---|---|---|
+| Claude Code | Yes | Yes | Yes | Estimated 5-hour reset time. Exact figures need a CLI sign-in |
+| Codex | Yes | Yes | Yes | 5-hour and weekly |
+| Antigravity | Yes | Yes | Sessions since about September 2026 | 5-hour and weekly |
+| WorkBuddy | Yes | Yes | No | No |
+| DeepSeek Harness, OpenCode, Kiro and [others read by tokscale](https://github.com/junhoyeo/tokscale#readme) | Yes | No | No | No |
 
-```powershell
-npm run import-cache -- <tokscale 配置目录>
+Cursor keeps usage on its own servers, and TokStrata does not sign in to it. If you already sync Cursor with tokscale, import the tokscale config folder in Settings > Import older data.
+
+### Where limits come from
+
+- **Claude Code**: the 5-hour reset time is estimated from sessions on this computer, so using Claude on your phone, the web or another computer makes it less accurate. To see exact percentages, [install the Claude Code CLI](https://code.claude.com/docs/en/setup), run `claude auth login`, and turn on "Check Claude limits automatically" in Settings. Signing in to the desktop app alone is not enough.
+- **Codex**: the last record Codex wrote to its local logs.
+- **Antigravity**: the signed-in `agy` CLI, version 1.1.11 or later, checked every 30 minutes.
+
+TokStrata can notify you at 80% and 95%. To keep getting alerts after you close the window, turn on "Keep running after closing". It then stays in the system tray and only checks limits.
+
+## How usage is counted
+
+- **Cost** is what the same tokens would cost at API prices. It is a reference, not your bill.
+- **Output** includes thinking tokens for every tool.
+- **Subagents** count toward the session that started them.
+- **Models**: Gemini effort suffixes such as `-high` or `-n` are combined into one model. Add your own rules in Settings, for example `gpt-5.6-* = gpt-5.6`.
+- **Projects**: different spellings of the same folder, such as `E:\Blog` and `file:///e%3A/Blog`, become one project.
+- **Plan fees** are spread by day, so a full month equals the monthly fee.
+- **Time zone** decides which day usage belongs to. Switching to a new one recounts everything in a few minutes, and switching back is instant.
+- Hourly charts can be slightly lower than daily totals, because hourly data has no thinking tokens for Codex and Antigravity.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| <kbd>←</kbd> <kbd>→</kbd> | Previous or next period. Whole months move by month |
+| <kbd>/</kbd> | Search sessions |
+| <kbd>Esc</kbd> | Clear filters |
+| <kbd>F5</kbd> | Refresh |
+
+On the timeline, drag empty space to select a range, drag inside the frame to move it, drag a handle to adjust one end, and double-click to see everything.
+
+## Privacy
+
+Usage is stored in SQLite files on your computer and is never uploaded. Opening a session reads its log to show each turn; prompts are only shown on screen and never saved.
+
+TokStrata goes online in three cases only:
+
+- Once a day, to download public model prices.
+- When the `agy` CLI is installed, it checks Antigravity limits itself. TokStrata never touches its sign-in, and you can turn this off.
+- If you turn on "Check Claude limits automatically", TokStrata reads the sign-in token saved by the Claude Code CLI and sends it only to Anthropic. This is off by default.
+
+## How it works
+
+```mermaid
+flowchart LR
+  logs[("Tool logs<br>on your computer")] --> tokscale["tokscale<br>(offline)"]
+  tokscale -- "first, daily totals" --> sync["Sync"]
+  tokscale -- "then sessions, day by day" --> sync
+  titles[("Session titles<br>and folders")] --> sync
+  sync --> db[("SQLite<br>one per time zone")]
+  db --> window["TokStrata window"]
+  logs -- "only the session you open" --> turns["Turn reader"] --> window
+  limits["Limits: Codex logs, agy CLI,<br>Anthropic if turned on"] --> window
+  limits --> tray["Tray and alerts"]
 ```
 
-## 使用
-
-### 选时间段
-- 点左上角的“今天”“7 天”“本月”等按钮。
-- 或者在顶部的时间轴上拖动：空白处拖出新的一段，框内拖动是平移，拖两端的手柄可以调整起止日期，双击看全部。
-- 在走势图里点一根柱子，或在日历里点一天，可以只看那段时间。
-
-时间轴一直显示全部历史，框外的部分会变暗；下面的图表和列表只统计框内的时间。
-
-### 切换时区
-打开右上角“设置”，在“时区”里选。默认跟随系统，常用时区排在最前面。
-
-时区决定用量算在哪一天，所以换时区会重新统计每天的数据，不只是改显示的时间：
-
-- 第一次用某个时区要统计几分钟，期间可以随时换回来。
-- 用过的时区会保留数据，再切过去马上就能看，只补新增的部分。
-- 右上角的更新时间后面标着当前时区，比如“08:31 更新，UTC−8”。
-- 已经被工具清理掉的旧日志没法按新时区重算，只留在原来时区的统计里。
-
-不想等的话，可以先用命令算好，时区要写地区名，比如 `Asia/Shanghai`，不能写 `+08:00`：
+See [docs/architecture.md](docs/architecture.md) for the design (in Chinese), and [AGENTS.md](AGENTS.md) for working on the code.
 
 ```powershell
-npm run sync -- Asia/Shanghai
+npm run demo         # open the interface with sample data in a browser
+npm test             # run the tests
+npm run screenshots  # regenerate the images on this page
+npm run dist         # build the installer and the portable version
 ```
 
-### 看额度
-左侧按工具列出额度，只显示最近 90 天用过的。鼠标停在某一行上，可以看还有多久刷新，以及照现在的速度会用到多少。
+## License
 
-| 工具 | 能看到什么 | 数据从哪来 |
-|---|---|---|
-| Claude Code | 5 小时额度大约几点刷新 | 按本机的对话时间推算，在手机、网页或别的电脑上用过会有偏差 |
-| Codex | 5 小时和每周的剩余百分比、刷新时间 | Codex 写在本机日志里的最后一次记录 |
-| Antigravity | 5 小时和每周的剩余百分比、刷新时间 | 已登录的 `agy` 命令行，需要 1.1.11 或更新版本，每 30 分钟查一次 |
-
-想马上更新 Antigravity 的额度，点右上角“刷新”。查一次通常要几秒，两分钟内只查一次。网络不稳时可能查不到，会继续显示上一次的结果，5 分钟后自动再试。
-
-Claude Code 和 Codex 旁边的“官方用量页”会在浏览器里打开官方页面。
-
-想把 Claude 的剩余百分比也显示出来，需要[安装 Claude Code 命令行](https://code.claude.com/docs/en/setup)并登录一次，然后在“设置”里打开“自动查询 Claude 额度”。只登录桌面版是读不到的。
-
-```powershell
-claude auth login
-```
-
-### 切换语言
-也在“设置”里，可以选跟随系统、简体中文或 English，选完立刻生效。会话标题和项目名不翻译。
-
-## 隐私
-- 用量数据存在本机的 SQLite 里，不上传。
-- 联网只有三种情况：
-  - tokscale 每天更新一次模型价格。
-  - 装了 `agy` 命令行时，由它自己联网查 Antigravity 额度，本程序不接触它的登录信息。可以在设置里关掉。
-  - 你在设置里打开“自动查询 Claude 额度”后，读取 Claude Code 命令行保存在本机的登录令牌，只发给 Anthropic。默认关闭。
-
-## 开发
-目录说明和设计思路见 [docs/architecture.md](docs/architecture.md)，协作约定见 [AGENTS.md](AGENTS.md)。
-
-## 协议
-[MIT](LICENSE)。用量采集依赖 [tokscale](https://github.com/junhoyeo/tokscale)，部分实现参考了 [Token Monitor](https://github.com/Javis603/token-monitor)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[MIT](LICENSE). Usage is collected by [tokscale](https://github.com/junhoyeo/tokscale), and some parts were informed by [Token Monitor](https://github.com/Javis603/token-monitor). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

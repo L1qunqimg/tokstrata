@@ -1,6 +1,6 @@
 // 不开窗口，直接同步一次并打印结果：npm run sync，或 npm run sync -- Asia/Shanghai 指定时区
 import { openZone } from '../src/core/open.js';
-import { devDataDir } from '../src/core/paths.js';
+import { resolveDataDir } from '../src/core/paths.js';
 import { buildSnapshot } from '../src/core/snapshot.js';
 import { isZone, systemZone } from '../src/shared/zone.js';
 
@@ -12,7 +12,7 @@ if (!isZone(zone)) {
 const started = Date.now();
 const seconds = () => `${((Date.now() - started) / 1000).toFixed(1)} 秒`;
 let first = true;
-const { store, refresh } = openZone(devDataDir(), zone, {
+const { store, refresh } = openZone(resolveDataDir(), zone, {
   onChange: () => {
     if (first) console.log(`${zone} 总览就绪：${seconds()}`);
     first = false;

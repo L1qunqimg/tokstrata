@@ -1,0 +1,33 @@
+const FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite'];
+
+/** 一轮是一次提问，加上它引起的所有回复和工具调用。 */
+export class Timeline {
+  constructor() { this.turns = []; }
+
+  ask(at, prompt) {
+    this.turns.push({ at, end: at, prompt, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, replies: 0, models: new Set(), tools: new Map() });
+  }
+
+  /** 日志开头可能没有提问（比如接着旧会话聊），先放一轮没有标题的。 */
+  get current() {
+    if (!this.turns.length) this.ask(null, '');
+    return this.turns.at(-1);
+  }
+
+  /** 某个时刻正在进行的那一轮，用来放子代理的用量。 */
+  during(time) { return this.turns.findLast((turn) => turn.at <= time) ?? this.current; }
+
+  reply(at, usage, model, turn = this.current) {
+    turn.at ??= at;
+    turn.end = Math.max(turn.end ?? at, at);
+    turn.replies++;
+    for (const field of FIELDS) turn[field] += usage[field] || 0;
+    if (model) turn.models.add(model);
+  }
+
+  /** MCP 工具的全名很长，只留最后一段。 */
+  tool(name, turn = this.current) {
+    const short = String(name || '?').split('__').at(-1);
+    turn.tools.set(short, (turn.tools.get(short) ?? 0) + 1);
+  }
+}

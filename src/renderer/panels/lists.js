@@ -15,6 +15,10 @@ function change(now, before) {
 }
 
 function hint(data, dim, k) {
+  if (dim === 'model') {
+    const { name, forms } = data.models[k];
+    return forms.length > 1 ? t('model.merged', name, forms) : name;
+  }
   if (dim !== 'project') return data.name(dim, k);
   const { path, forms } = data.projects[k];
   const label = path || data.name(dim, k);
@@ -47,42 +51,52 @@ function drawRanking(el, dim, { data, state, format }) {
 
 const SORTS = { last: (s) => s.last * 1e13 + s.tokens, messages: (s) => s.messages, tokens: (s) => s.tokens, cost: (s) => s.cost };
 
-function collectSessions({ data, state }) {
+/** 子代理的用量并进派出它的主会话，列表里只留主会话。 */
+export function collectSessions(data, state) {
   const result = new Map();
   for (const r of data.rowsIn(state.from, state.to, state.filters)) {
-    const k = r[COL.session];
-    if (k < 0) continue;
-    const s = result.get(k) ?? result.set(k, { k, tokens: 0, cost: 0, messages: 0, last: 0 }).get(k);
+    const own = r[COL.session];
+    if (own < 0) continue;
+    const { root } = data.sessions[own];
+    const k = root < 0 ? own : root;
+    const s = result.get(k) ?? result.set(k, { k, tokens: 0, cost: 0, messages: 0, last: 0, agents: new Set(), models: new Set() }).get(k);
     s.tokens += tokensOf(r);
     s.cost += costOf(r);
     s.messages += r[COL.messages];
     s.last = Math.max(s.last, r[COL.day]);
+    s.models.add(r[COL.model]);
+    if (own !== k) s.agents.add(own);
   }
   return [...result.values()];
 }
 
-export function drawSessions(el, view) {
-  const { data, state } = view;
-  const all = collectSessions(view);
-  const query = state.query.trim().toLowerCase();
-  const matches = query
-    ? all.filter(({ k }) => `${data.title(k)} ${data.name('project', data.sessions[k].project)}`.toLowerCase().includes(query))
-    : all;
-  matches.sort((a, b) => SORTS[state.sort](b) - SORTS[state.sort](a));
+/** 标题、项目、工具、模型和子代理的名字都能搜，用空格隔开的几个词要同时满足。 */
+export function findSessions(data, sessions, query) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return sessions;
+  return sessions.filter(({ k, agents, models }) => {
+    const { tool, project } = data.sessions[k];
+    const text = [data.title(k), data.name('project', project), data.name('tool', tool), ...[...models].map((m) => data.name('model', m)), ...[...agents].map((a) => data.title(a))].join('\n').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
 
+export function drawSessions(el, { data, state, status }) {
+  const all = collectSessions(data, state);
+  const matches = findSessions(data, all, state.query).sort((a, b) => SORTS[state.sort](b) - SORTS[state.sort](a));
   if (!matches.length) {
-    const waiting = view.status.progress.done < view.status.progress.total;
-    el.innerHTML = query && all.length ? note(t('session.noMatch', esc(state.query))) : waiting ? note(t('session.waiting')) : empty();
+    const waiting = status.progress.done < status.progress.total;
+    el.innerHTML = state.query.trim() && all.length ? note(t('session.noMatch', esc(state.query))) : waiting ? note(t('session.waiting')) : empty();
     return;
   }
   const head = (key, width, extra = '') => `<th class="r ${extra}" style="width:${width}px"><button data-sort="${key}" aria-pressed="${state.sort === key}">${t(`session.${key}`)}${state.sort === key ? ' ↓' : ''}</button></th>`;
   el.innerHTML = `<table>
-    <thead><tr><th>${t('session.count', matches.length)}</th><th class="hide-s" style="width:120px">${t('session.project')}</th>${head('last', 62, 'hide-s')}${head('messages', 66, 'hide-s')}${head('tokens', 80)}${head('cost', 76)}</tr></thead>
+    <thead><tr><th>${t('session.count', matches.length)}</th><th class="hide-m" style="width:108px">${t('session.project')}</th>${head('last', 58, 'hide-s')}${head('messages', 58, 'hide-s')}${head('tokens', 76)}${head('cost', 76)}</tr></thead>
     <tbody>${matches.slice(0, LIMIT).map((s) => {
       const { tool, project } = data.sessions[s.k];
       const title = esc(data.title(s.k));
-      return `<tr data-session="${s.k}"><td title="${title}"><button><i class="dot" style="--c:${data.color('tool', tool)}"></i><span>${title}</span></button></td>
-        <td class="dim hide-s">${esc(data.name('project', project))}</td><td class="r num hide-s">${t('date.short', data.date(s.last))}</td><td class="r num hide-s">${s.messages}</td>
+      return `<tr data-session="${s.k}"><td title="${title}"><button><i class="dot" style="--c:${data.color('tool', tool)}"></i><span>${title}</span>${s.agents.size ? `<small>${t('session.agents', s.agents.size)}</small>` : ''}</button></td>
+        <td class="dim hide-m">${esc(data.name('project', project))}</td><td class="r num hide-s">${t('date.short', data.date(s.last))}</td><td class="r num hide-s">${s.messages}</td>
         <td class="r num">${tokens(s.tokens)}</td><td class="r num">${s.cost ? dollars(s.cost) : t('unpriced')}</td></tr>`;
     }).join('')}</tbody></table>${matches.length > LIMIT ? note(t('session.limited', LIMIT)) : ''}`;
 }

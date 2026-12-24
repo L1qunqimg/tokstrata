@@ -2,13 +2,12 @@ import { t } from '../../shared/i18n/index.js';
 import { limitName } from '../../shared/tools.js';
 import { COL, valueOf } from '../data.js';
 import { axisLabel, DAY, esc, hourRange, niceMax, two } from '../format.js';
-import { calendarDays, rhythmGrid } from '../grids.js';
+import { calendarDays, mondayFirst, rhythmGrid, streaks } from '../grids.js';
 import { hideTip, showTip, tipTable } from '../tooltip.js';
 
 const LEFT = 46;
 const sum = (map) => [...map.values()].reduce((a, v) => a + v, 0);
 const add = (map, k, v) => map.set(k, (map.get(k) ?? 0) + v);
-const mondayFirst = (d) => (d.getUTCDay() + 6) % 7;
 
 /** 顶端圆角、底部平直的柱子。 */
 export function column(x, top, base, width, color, rounded) {
@@ -56,7 +55,7 @@ function quotaLane(data, window, { x, right, base }) {
   return `<rect x="${from}" y="18" width="${to - from}" height="${base - 18}" fill="var(--claude)" opacity=".07"/>
     <rect x="${from}" y="18" width="${to - from}" height="8" rx="4" fill="color-mix(in srgb, var(--claude) 28%, var(--bg))"/>
     <rect x="${from}" y="18" width="${((to - from) * window.used) / 100}" height="8" rx="4" fill="var(--claude)"/>
-    <text class="strong" x="${atEnd ? to : from}" y="11" text-anchor="${atEnd ? 'end' : 'start'}">${esc(t('quota.lane', limitName(window), window.used))}</text>`;
+    <text class="strong" x="${atEnd ? to : from}" y="10" text-anchor="${atEnd ? 'end' : 'start'}">${esc(t('quota.lane', limitName(window), window.used))}</text>`;
 }
 
 function trend(view, width, height) {
@@ -95,7 +94,7 @@ function trend(view, width, height) {
     });
     if (bin.tick) out.push(`<text class="num" x="${LEFT + (i + 0.5) * step}" y="${height - 6}" text-anchor="middle">${bin.tick}</text>`);
   });
-  if (live && bins.length > 1) out.push(`<line class="now" x1="${x(+data.now)}" x2="${x(+data.now)}" y1="14" y2="${base}"/>`);
+  if (live && bins.length > 1) out.push(`<line class="now" x1="${x(+data.now)}" x2="${x(+data.now)}" y1="18" y2="${base}"/>`);
   bins.forEach((_, i) => out.push(`<rect class="hit" data-i="${i}" x="${LEFT + i * step}" y="${top - 8}" width="${step}" height="${base - top + 8}"/>`));
 
   return {
@@ -109,7 +108,14 @@ function trend(view, width, height) {
   };
 }
 
-const shade = (f) => (f > 0 ? `color-mix(in srgb, var(--ink) ${Math.round(12 + 78 * Math.sqrt(f))}%, var(--bg))` : 'var(--press)');
+/** 深浅表示用量。只看某个工具时用它自己的颜色，和别处一致；看全部时用正文的墨色。 */
+function shades(data, state) {
+  const tool = state.filters.tool === null ? -1 : data.find('tool', state.filters.tool);
+  const hue = tool >= 0 && data.series('tool', tool) >= 0 ? data.color('tool', tool) : 'var(--ink)';
+  return (f) => (f > 0 ? `color-mix(in srgb, ${hue} ${Math.round(12 + 78 * Math.sqrt(f))}%, var(--bg))` : 'var(--press)');
+}
+
+const scale = (shade) => `<span class="scale">${t('scale.less')}${[0, 0.1, 0.35, 0.65, 1].map((f) => `<i style="background:${shade(f)}"></i>`).join('')}${t('scale.more')}</span>`;
 
 function rhythm({ data, state, format }, width, height) {
   const { daily, length, rows } = rhythmGrid(data, state);
@@ -117,6 +123,7 @@ function rhythm({ data, state, format }, width, height) {
   const w = (width - left) / 24;
   const h = Math.min(44, (height - 28) / rows.length);
   const max = Math.max(1e-9, ...rows.flatMap((row) => row.hours));
+  const shade = shades(data, state);
   const out = [];
   rows.forEach((row, r) => {
     out.push(`<text x="${left - 10}" y="${r * h + h / 2 + 4}" text-anchor="end">${row.label}</text>`);
@@ -130,18 +137,21 @@ function rhythm({ data, state, format }, width, height) {
       const row = rows[Math.floor(i / 24)];
       const hour = i % 24;
       const name = daily ? t('chart.usage') : t('rhythm.sum', row.days, row.label);
-      return row.hours[hour] ? tipTable(`${row.title} ${hourRange(hour)}`, [['var(--ink)', name, row.hours[hour]]], format) : '';
+      return row.hours[hour] ? tipTable(`${row.title} ${hourRange(hour)}`, [[shade(1), name, row.hours[hour]]], format) : '';
     },
-    note: [daily ? t('rhythm.daily') : t('rhythm.weekly', length), partial ? t('rhythm.partial') : ''].join(' ').trim()
+    note: `${scale(shade)}<span>${[daily ? t('rhythm.daily') : t('rhythm.weekly', length), partial ? t('rhythm.partial') : ''].join(' ').trim()}</span>`
   };
 }
 
 function calendar({ data, state, format }, width, height) {
   const shift = mondayFirst(data.start);
   const weeks = Math.ceil((data.today + 1 + shift) / 7);
-  const size = Math.min(32, (width - LEFT) / weeks, (height - 30) / 7);
+  const size = Math.min(40, (width - LEFT) / weeks, (height - 30) / 7);
+  const shade = shades(data, state);
   const days = calendarDays(data, state);
   const max = Math.max(1e-9, ...days.values());
+  const peak = [...days].reduce((best, day) => (day[1] > best[1] ? day : best), [-1, 0]);
+  const { best, current } = streaks(days, state);
   const inRange = (i) => i >= state.from && i <= state.to;
   const out = [];
   let month = -1;
@@ -162,10 +172,10 @@ function calendar({ data, state, format }, width, height) {
     tip(i) {
       const title = t('date.full', data.date(i));
       if (!inRange(i)) return `<div><b>${title}</b></div><div class="dim">${t('calendar.outside')}</div>`;
-      return tipTable(title, [['var(--ink)', t(days.get(i) ? 'chart.usage' : 'chart.noUsage'), days.get(i) ?? 0]], format);
+      return tipTable(title, [[shade(1), t(days.get(i) ? 'chart.usage' : 'chart.noUsage'), days.get(i) ?? 0]], format);
     },
     pick: (i) => [i, i],
-    note: t('calendar.note')
+    note: `${scale(shade)}<span>${[peak[0] < 0 ? '' : t('calendar.peak', t('date.full', data.date(peak[0])), format(peak[1])), t('calendar.streak', best, current), t('calendar.note')].join(' ').trim()}</span>`
   };
 }
 

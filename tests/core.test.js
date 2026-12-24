@@ -14,7 +14,7 @@ import { findAgy, parseAgyUsage, readAntigravityQuota, usageArgs } from '../src/
 import { CodexQuota, lastRateLimits } from '../src/core/quota/codex.js';
 import { dueAlerts } from '../src/core/quota/alerts.js';
 import { parseClaudeUsage, readClaudeQuota } from '../src/core/quota/claude.js';
-import { mergeSettings } from '../src/core/settings.js';
+import { DEFAULTS, mergeSettings } from '../src/core/settings.js';
 import { buildSnapshot } from '../src/core/snapshot.js';
 import { claudeSessions } from '../src/core/sources/claude.js';
 import { Store } from '../src/core/store.js';
@@ -104,8 +104,7 @@ describe('同步', () => {
   });
   it('联网更新价格失败时改用本地价格', async () => {
     const tokscale = fake({ '2026-12-23': 300 });
-    const { graph } = tokscale;
-    tokscale.graph = async (options) => { if (options?.online) throw new Error('offline'); return graph(); };
+    tokscale.refreshPricing = async () => { throw new Error('offline'); };
     const store = new Store(':memory:');
     await make(store, tokscale).refresh();
     assert.equal(store.usage().length, 1);
@@ -166,12 +165,15 @@ describe('按时区分开存', () => {
   });
   it('打开时区后的第一条 tokscale 命令必须是固定时区', async () => {
     const calls = [];
-    const run = async (_binary, args) => { calls.push(args[0] === 'config' ? args.join(' ') : args[0]); return '{}'; };
+    const commands = [];
+    const run = async (_binary, args) => { commands.push(args); calls.push(args[0] === 'config' ? args.join(' ') : args[0]); return '{}'; };
     const { store, refresh } = openZone(tempDir(), 'Asia/Shanghai', { tokscale: { binary: 'b', run } });
     await refresh();
     await refresh();
     store.close();
-    assert.deepEqual(calls, ['config set timezone Asia/Shanghai', 'graph', 'graph']);
+    assert.deepEqual(calls, ['config set timezone Asia/Shanghai', 'pricing', 'graph', 'graph']);
+    // 不带 --offline 时，tokscale 会读取 Cursor 等程序的登录信息去联网同步。
+    assert.ok(commands.filter(([name]) => !['config', 'pricing'].includes(name)).every((args) => args.includes('--offline')));
   });
   it('复制缓存支持中文路径，不覆盖已有文件', () => {
     const [from, to] = [path.join(tempDir(), '来源'), path.join(tempDir(), '目标')];
@@ -407,7 +409,7 @@ describe('推算 5 小时窗口', () => {
 });
 
 it('设置只接受认识的键和合法的值', () => {
-  assert.deepEqual(mergeSettings({}, { theme: 'pink', refreshMinutes: 0, claudeQuota: true, extra: 1, language: 'xx', zone: '+08:00' }), { language: 'system', zone: 'system', theme: 'system', refreshMinutes: 5, claudeQuota: true, antigravityQuota: true, alerts: true });
+  assert.deepEqual(mergeSettings({}, { theme: 'pink', refreshMinutes: 0, claudeQuota: true, extra: 1, language: 'xx', zone: '+08:00' }), { ...DEFAULTS, claudeQuota: true });
   const { language, zone } = mergeSettings({}, { language: 'en', zone: 'Asia/Shanghai' });
   assert.deepEqual([language, zone], ['en', 'Asia/Shanghai']);
 });

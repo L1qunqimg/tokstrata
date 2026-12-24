@@ -1,13 +1,12 @@
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { PROJECT_ROOT, unpacked } from './paths.js';
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const EXE = process.platform === 'win32' ? 'tokscale.exe' : 'tokscale';
 
 /** npm 只会装当前系统对应的 @tokscale/cli-* 包，找到里面的可执行文件即可。 */
-export function findBinary(root = PROJECT_ROOT) {
+export function findBinary(root = unpacked(PROJECT_ROOT)) {
   const scope = path.join(root, 'node_modules', '@tokscale');
   if (!existsSync(scope)) return null;
   for (const name of readdirSync(scope)) {
@@ -39,11 +38,14 @@ export class Tokscale {
     this.run = run;
   }
 
-  async json(args, { online = false } = {}) {
+  /** 统计查询一律离线。不带 --offline 时，tokscale 会顺手读取 Cursor 等程序的登录信息去联网同步用量。 */
+  async json(args) {
     if (!this.binary) throw Object.assign(new Error('tokscale not found'), { code: 'tokscale-missing' });
-    const out = await this.run(this.binary, [...args, ...(online ? [] : ['--offline']), '--no-spinner'], this.configDir);
-    return JSON.parse(out);
+    return JSON.parse(await this.run(this.binary, [...args, '--offline', '--no-spinner'], this.configDir));
   }
+
+  /** 下载公开的模型价格表，是唯一联网的命令。 */
+  async refreshPricing() { await this.run(this.binary, ['pricing', 'refresh', '--no-spinner'], this.configDir); }
 
   /**
    * 让这个配置目录固定按某个时区切分日期。tokscale 定了就不能改，所以每个时区用单独的目录。
@@ -54,8 +56,8 @@ export class Tokscale {
   }
 
   /** 每天、每个工具和模型的总量。一次扫完全部历史，但没有会话信息。 */
-  async graph(options) {
-    return (await this.json(['graph'], options)).contributions ?? [];
+  async graph() {
+    return (await this.json(['graph'])).contributions ?? [];
   }
 
   /** 某一天按会话拆开的明细。 */

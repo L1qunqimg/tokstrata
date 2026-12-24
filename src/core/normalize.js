@@ -6,10 +6,14 @@ export function toolId(client) {
   return first.startsWith('antigravity') ? 'antigravity' : first;
 }
 
-/** Gemini 会把推理档位拼在模型名后面，去掉才能合并成同一个模型。 */
-export function modelId(model) {
-  const name = String(model || 'unknown').trim();
-  return name.startsWith('gemini') ? name.replace(/(-(tiered|high|medium|low))+$/, '') : name;
+/** Gemini 会把推理档位拼在模型名后面，新版还缩写成 n、h、p，去掉才能合并成同一个模型。 */
+const GEMINI_LEVEL = /(-(tiered|high|medium|low|n|h|p))+$/;
+
+/** rules 来自 shared/model-rules.js。写原名或写去掉档位后的名字都能匹配上。 */
+export function modelId(model, rules = []) {
+  const raw = String(model || 'unknown').trim();
+  const name = raw.startsWith('gemini') ? raw.replace(GEMINI_LEVEL, '') : raw;
+  return rules.find(({ pattern }) => pattern.test(raw) || pattern.test(name))?.to ?? name;
 }
 
 /** Claude 桌面版给“无文件夹”聊天建的临时目录。 */

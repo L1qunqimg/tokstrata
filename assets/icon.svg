@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- 三根岩芯，同一组岩层斜着穿过，也就是面板里的堆叠柱状图。颜色和界面里的工具颜色一致。 -->
+  <defs>
+    <clipPath id="cores">
+      <path d="M36 118a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v98a6 6 0 0 1-6 6H42a6 6 0 0 1-6-6z"/>
+      <path d="M102 44a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v172a6 6 0 0 1-6 6h-40a6 6 0 0 1-6-6z"/>
+      <path d="M168 84a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v132a6 6 0 0 1-6 6h-40a6 6 0 0 1-6-6z"/>
+    </clipPath>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="#20282d"/>
+  <g clip-path="url(#cores)" stroke="#20282d" stroke-width="7">
+    <path fill="#9a83ea" d="M-10-10h276v276H-10z"/>
+    <path fill="#17a592" d="M-10 94c70 14 120-28 170-4s70 34 110 20v170H-10z"/>
+    <path fill="#e0713c" d="M-10 152c70 16 120-34 170-14s70 20 110 8v130H-10z"/>
+    <path fill="#4a90e8" d="M-10 196c70 10 120-22 170-10s70 16 110 6v90H-10z"/>
+  </g>
+</svg>

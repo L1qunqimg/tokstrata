@@ -8,26 +8,37 @@ const TOOLS = ['claude', 'antigravity', 'codex'];
 const PAGES = ['claude', 'codex'];
 const RECENT_DAYS = 90;
 
+/** 照现在的速度会在刷新前用完的话，返回大约用完的时刻。窗口刚开始的一小段波动太大，不预测。 */
+export function runsOutAt({ used, start, end }, now) {
+  const passed = now - start;
+  if (used <= 0 || used >= 100 || passed < (end - start) * 0.05) return null;
+  const at = start + (passed * 100) / used;
+  return at < end ? at : null;
+}
+
 const when = (data, time, now) => t('quota.when', data.indexOf(data.wall(time)) === data.indexOf(data.wall(now)), data.wall(time));
 
 function officialRow(data, window, now, source) {
   const elapsed = Math.min(1, Math.max(0, (now - window.start) / (window.end - window.start)));
   const time = when(data, window.end, now);
-  const forecast = elapsed > 0.02 ? t('quota.forecast', Math.round(window.used / elapsed)) : '';
+  const early = runsOutAt(window, now);
+  const forecast = elapsed > 0.05 ? t('quota.forecast', Math.round(window.used / elapsed)) : '';
   const hint = [t('quota.resets', time, duration(window.end - now)), forecast, source].filter(Boolean).join('\n');
   return `<div class="limit" title="${esc(hint)}">
     <span>${window.group && window.group !== 'gemini' ? t(`quota.group.${window.group}`) : ''} ${t(`quota.kind.${window.kind}`)}</span>
     <div class="meter" role="meter" aria-label="${esc(t('quota.used', limitName(window)))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${window.used}"><i style="width:${window.used}%"></i><u style="left:${elapsed * 100}%"></u></div>
-    <span class="num">${t('quota.left', 100 - window.used)}</span><span class="dim num">${time}</span></div>`;
+    <span class="num">${t('quota.left', 100 - window.used)}</span>
+    ${early ? `<span class="num warn">${t('quota.early', when(data, early, now))}</span>` : `<span class="num dim">${t('quota.at', time)}</span>`}</div>`;
 }
 
 function estimateRow(data, window, now) {
   const elapsed = Math.min(100, ((now - window.start) / (window.end - window.start)) * 100);
-  const hint = `${t('quota.resets', when(data, window.end, now), duration(window.end - now))}\n${t('quota.estimateNote')}`;
+  const time = when(data, window.end, now);
+  const hint = `${t('quota.resets', time, duration(window.end - now))}\n${t('quota.estimateNote')}`;
   return `<div class="limit guess" title="${esc(hint)}">
     <span>${t('quota.kind.5h')}</span>
     <div class="meter" role="meter" aria-label="${t('quota.elapsed')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(elapsed)}"><i style="width:${elapsed}%"></i></div>
-    <span class="dim">${t('quota.estimate')}</span><span class="num">${t('quota.about', when(data, window.end, now))}</span></div>`;
+    <span class="dim">${t('quota.estimate')}</span><span class="num">${t('quota.at', t('quota.about', time))}</span></div>`;
 }
 
 const note = (text) => `<p>${text}</p>`;
@@ -60,6 +71,6 @@ export function quotaPanel(data, quotas, now = Date.now()) {
   return TOOLS.filter((id) => lastDay(id) >= 0 && data.today - lastDay(id) <= RECENT_DAYS && quotas[id].status !== 'hidden')
     .sort((a, b) => lastDay(b) - lastDay(a) || TOOLS.indexOf(a) - TOOLS.indexOf(b))
     .map((id) => `<section class="tool-limits" style="--c:var(--${id})">
-      <div><h3><i class="dot"></i>${toolName(id)}</h3>${PAGES.includes(id) ? `<button data-action="usage-page" data-tool="${id}" aria-label="${t('quota.openLabel', toolName(id))}">${t('quota.open')}</button>` : ''}</div>
-      ${BODY[id](data, quotas[id], now)}</section>`).join('');
+      <div><h2><i class="dot"></i>${toolName(id)}</h2>${PAGES.includes(id) ? `<button data-action="usage-page" data-tool="${id}" aria-label="${t('quota.openLabel', toolName(id))}">${t('quota.open')}</button>` : ''}</div>
+      <div class="limits">${BODY[id](data, quotas[id], now)}</div></section>`).join('');
 }

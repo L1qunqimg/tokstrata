@@ -6,16 +6,22 @@ import { pool } from './tokscale.js';
 const DAY_MS = 86_400_000;
 /** 小时数据的算法变了就加一，旧数据会自动重建。 */
 const HOURS_VERSION = '2';
-/** 标题或文件夹的判断规则变了就加一，已有会话会重新归类一次。 */
-const SESSIONS_VERSION = '2';
+/** 标题、文件夹或主会话的判断规则变了就加一，已有会话会重新归类一次。 */
+const SESSIONS_VERSION = '3';
+/** usageRow 的算法变了就加一，源日志还在的日子会重查一次。 */
+const USAGE_VERSION = '2';
 const count = (n) => Math.round(Number(n) || 0);
 
-/** graph 和按会话的查询字段位置不同，统一成一种行。 */
+/**
+ * graph 和按会话的查询字段位置不同，统一成一种行。
+ * tokscale 把 Codex、Antigravity 的思考 token 单独列在 reasoning，不含在 output 里；
+ * 这里都算输出，和 Claude 的口径、各家的计费方式一致。
+ */
 export function usageRow(entry) {
   const t = entry.tokens ?? entry;
   return {
     client: entry.client, session: entry.sessionId ?? '', model: entry.model ?? entry.modelId ?? 'unknown',
-    input: count(t.input), output: count(t.output), cacheRead: count(t.cacheRead), cacheWrite: count(t.cacheWrite),
+    input: count(t.input), output: count(t.output) + count(t.reasoning), cacheRead: count(t.cacheRead), cacheWrite: count(t.cacheWrite),
     cost: Number(entry.cost) || 0, messages: count(entry.messageCount ?? entry.messages)
   };
 }
@@ -41,8 +47,12 @@ export class Syncer {
 
   async #run() {
     const today = zoneDay(this.now(), this.zone);
-    const online = this.now() - Number(this.store.getMeta('pricedAt') ?? 0) > DAY_MS;
-    const graph = await this.#graph(online);
+    await this.#updatePrices();
+    const graph = await this.tokscale.graph();
+    if (this.store.getMeta('usageVersion') !== USAGE_VERSION) {
+      this.store.recheckDays();
+      this.store.setMeta('usageVersion', USAGE_VERSION);
+    }
     const states = this.store.dayStates();
     const seen = [];
     const pending = [];
@@ -68,13 +78,12 @@ export class Syncer {
     return { days: seen.length, detailed: pending.length };
   }
 
-  async #graph(online) {
-    if (!online) return this.tokscale.graph();
+  async #updatePrices() {
+    if (this.now() - Number(this.store.getMeta('pricedAt') ?? 0) <= DAY_MS) return;
     try {
-      const graph = await this.tokscale.graph({ online: true });
+      await this.tokscale.refreshPricing();
       this.store.setMeta('pricedAt', this.now());
-      return graph;
-    } catch { return this.tokscale.graph(); }
+    } catch { /* 没有网络，先用本地已有的价格，下次刷新再试 */ }
   }
 
   /**

@@ -1,10 +1,9 @@
 import { t } from '../../shared/i18n/index.js';
 import { COL, costOf, total, tokensOf, valueOf } from '../data.js';
 import { DAY, dollars, percent, tokens } from '../format.js';
-import { quotaPanel } from './quota.js';
-
-const PARTS = [['cacheRead', 100], ['cacheWrite', 62], ['input', 42], ['output', 26]];
-const shade = (strength) => `color-mix(in srgb, var(--ink) ${strength}%, var(--bg))`;
+import { payback } from '../plans.js';
+import { collectSessions } from './lists.js';
+import { pairs, PARTS, shareBar } from './parts.js';
 
 function comparison({ data, state }, current) {
   const length = state.to - state.from + 1;
@@ -32,21 +31,22 @@ export function drawSummary(el, view) {
   const current = total(rows, valueOf(state.metric));
   const allTokens = total(rows, tokensOf);
   const cost = total(rows, costOf);
-  const parts = PARTS.map(([field, strength]) => [t(`part.${field}`), total(rows, (r) => r[COL[field]]), shade(strength)]);
+  const activeDays = new Set(rows.map((r) => r[COL.day])).size;
+  const parts = PARTS.map(({ field, name, color }) => [name, total(rows, (r) => r[COL[field]]), color]);
   const lead = state.metric === 'cost' ? t('summary.tokens', tokens(allTokens)) : t('summary.cost', dollars(cost));
-  const facts = [
-    [t('fact.messages'), total(rows, (r) => r[COL.messages]).toLocaleString('en-US')],
-    [t('fact.active'), t('fact.days', new Set(rows.map((r) => r[COL.day])).size)],
-    [t('fact.cache'), allTokens ? percent(parts[0][1] / allTokens) : '0%'],
-    [t('fact.price'), dollars(allTokens ? (cost / allTokens) * 1e6 : 0)]
-  ];
+  const back = payback(data, state, status.settings.plans ?? {});
 
   el.innerHTML = `<div class="big"><span class="num">${format(current)}</span><span class="dim">${t(`unit.${state.metric}`)}</span></div>
     <p>${t('summary.sentence', lead, comparison(view, current))}${monthForecast(view, current)}</p>
-    <div class="parts" aria-hidden="true">${parts.filter((p) => p[1]).map((p) => `<i style="--c:${p[2]};flex:${p[1]}"></i>`).join('')}</div>
-    <div class="kv">
-      ${parts.map(([name, n, color]) => `<div><span><i class="dot" style="--c:${color}"></i>${name}</span><span class="num">${tokens(n)}</span></div>`).join('')}
-      ${facts.map(([name, text]) => `<div><span>${name}</span><span class="num">${text}</span></div>`).join('')}
-    </div>
-    ${quotaPanel(data, status.quotas)}`;
+    ${shareBar(parts.map(([, value, color]) => [color, value]))}
+    ${pairs(parts.map(([name, value, color]) => [name, tokens(value), color]))}
+    ${pairs([
+      [t('fact.messages'), total(rows, (r) => r[COL.messages]).toLocaleString('en-US')],
+      [t('fact.sessions'), collectSessions(data, state).length.toLocaleString('en-US')],
+      [t('fact.active'), t('fact.days', activeDays)],
+      [t('fact.average'), format(activeDays ? current / activeDays : 0)],
+      [t('fact.cache'), allTokens ? percent(parts[0][1] / allTokens) : '0%'],
+      [t('fact.price'), dollars(allTokens ? (cost / allTokens) * 1e6 : 0)]
+    ])}
+    ${back ? `<p class="back" title="${t('payback.note')}">${t('payback.sentence', dollars(back.fee), dollars(back.cost), back.times.toFixed(1))}</p>` : ''}`;
 }

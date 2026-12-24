@@ -7,18 +7,25 @@
 - `npm run demo`：用示例数据在浏览器里看界面，地址 http://127.0.0.1:4173
 - `npm run sync`：不开窗口，同步一次并打印总数，用来核对数据；后面加 `-- Asia/Shanghai` 可以指定时区
 - `npm test`：跑测试
+- `npm run screenshots`：用示例数据重新生成 README 的截图，改了界面就跑一次
+- `npm run dist`：打包到 `dist/`，约两三分钟。`npm run icons` 从 `assets/icon.svg` 生成图标
+- 测试程序本身时设 `TOKSTRATA_DATA_DIR` 指向数据副本，不要拿真实的 `data/` 试
 - 第一次装依赖后，Electron 主程序要单独下载：`node node_modules/electron/install.js`
 
 ## 分层
 - `src/core`：采集、数据库、额度。纯 Node，不许引用 electron，这样才能单独测试。
-- `src/main`：窗口、IPC、通知。`core` 跑在工作线程里（`engine.js`），主进程不做重活。
+- `src/main`：窗口、托盘、IPC、通知。`core` 跑在工作线程里（`engine.js`），主进程不做重活。
 - `src/renderer`：界面。只通过 `window.strata` 拿数据；没有它时自动用 `sample.js` 的示例数据。
 - `src/shared`：两边共用的纯函数，时区换算和界面文字。
 - 数据怎么流动、为什么这样设计，见 `docs/architecture.md`。
 
 ## 容易踩的坑
-- tokscale 每查一次要扫完全部日志，约 4 秒，和查询的日期范围无关。不要在界面操作里调用它。
+- tokscale 每查一次要扫完全部日志，少则一两秒，多则十秒，和查询的日期范围无关。不要在界面操作里调用它。
+- 统计查询必须带 `--offline`。不带时 tokscale 会读取 Cursor 桌面版等程序的登录信息去联网，README 承诺过不会这样。
+- tokscale 把 Codex、Antigravity 的思考 token 单独放在 `reasoning`，不含在 `output` 里，`usageRow` 会加起来。小时查询没有这个字段，所以小时合计比每天合计略少是正常的。
+- 改了统计算法要给 `sync.js` 里对应的版本号加一，已有数据才会重算。重算不能清空旧数据，源日志可能早就没了。
 - Antigravity 的几个来源会读到同一批会话，分开查再相加会重复计算。查询时不要按来源拆开，见 `Syncer` 的 `#hours`。
+- 逐轮明细（`src/core/turns/`）和 tokscale 各读各的，改完要拿真实会话核对合计。各家日志的坑写在 `docs/architecture.md`。
 - 源日志会被工具自己清理（Claude Code 默认 30 天）。`Store.replaceDay` 发现数据明显变少时会拒绝覆盖，别去掉这个判断。
 - 在新的 tokscale 配置目录里，第一条命令必须是 `config set timezone`。其他任何命令（包括 `config get`）都会让它固定成系统时区，之后改不了。
 - 界面里的 Date 都是“墙上时间”，只能用 `getUTC*` 读，不要用 `getHours()` 这类跟着电脑时区走的方法。真实时刻先用 `Data.wall()` 换算。
@@ -31,6 +38,13 @@
 - 会话标题、路径都来自外部日志，拼进 HTML 前必须过 `esc()`。
 - 工具的颜色是固定的；模型和项目用另一组颜色，按当前时间段的前四名分配。两组不要混用。
 - 界面里的序号每次刷新都会变，要长期保存的状态用 `Data.key()` 的值。
+- Electron 脚本里不能在顶层 `await app.whenReady()`，会和入口加载互相等死，用 `.then()`。
+- 打包后外部程序要从 `app.asar.unpacked` 启动，路径用 `paths.js` 的 `unpacked()`，不要自己拼。
+- 窗口看不见时 `requestAnimationFrame` 不触发，界面不会重画。用脚本检查界面时先让窗口可见。
+
+## 文档
+- `README.md` 是英文，`README.zh-CN.md` 是中文，改一份就要同步改另一份。
+- 每个版本的变化写进 `CHANGELOG.md`，发布说明从那里取。
 
 ## 隐私
 - `data/`、`*.local.*`、`*.sqlite` 里是真实用量，已被忽略，不要提交，也不要贴进 issue 或文档。

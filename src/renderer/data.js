@@ -51,17 +51,20 @@ export class Data {
 
   name(dim, k) {
     if (dim === 'tool') return this.tools[k].name;
-    if (dim === 'model') return this.models[k];
+    if (dim === 'model') return this.models[k].name;
     const { kind, name } = this.projects[k];
     return kind ? t(`project.${kind}`) : name;
   }
 
   title(k) { return this.sessions[k].title || t('session.unnamed', this.sessions[k].id.slice(-8)); }
 
+  /** 会话自己，加上它派出去的子代理。 */
+  family(k) { return [k, ...this.sessions.flatMap(({ root }, i) => (root === k ? [i] : []))]; }
+
   /** 每次刷新后序号会变，筛选条件用这个稳定的键保存；它和界面语言无关。 */
   key(dim, k) {
     if (dim === 'tool') return this.tools[k].id;
-    if (dim === 'model') return this.models[k];
+    if (dim === 'model') return this.models[k].name;
     return this.projects[k].kind ?? this.projects[k].path;
   }
 

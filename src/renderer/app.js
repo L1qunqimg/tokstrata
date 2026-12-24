@@ -5,9 +5,12 @@ import { drawPlot } from './charts/plot.js';
 import { toCsv } from './csv.js';
 import { Data, DIMS } from './data.js';
 import { clock, dollars, esc, isoDate, tokens } from './format.js';
-import { openSession, openSettings } from './panels/dialogs.js';
 import { drawLists, drawSessions } from './panels/lists.js';
+import { quotaPanel } from './panels/quota.js';
+import { openSession } from './panels/session.js';
+import { openSettings, rulesNote } from './panels/settings.js';
 import { drawSummary } from './panels/summary.js';
+import { stepRange } from './range.js';
 import { sampleBridge } from './sample.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +19,7 @@ const noFilters = () => ({ tool: null, model: null, project: null });
 
 const state = { preset: 'month', from: 0, to: 0, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '' };
 let data = new Data({ base: null, now: Date.now(), tools: [], models: [], projects: [], sessions: [], rows: [], hours: [] });
-let status = { busy: true, quotas: { claude: { status: 'off', windows: [], estimate: null }, antigravity: { status: 'loading', windows: [] }, codex: { asOf: null, windows: [] } }, progress: { done: 0, total: 0 }, error: null, settings: {}, language: 'zh-CN' };
+let status = { busy: true, quotas: { claude: { status: 'off', windows: [], estimate: null }, antigravity: { status: 'loading', windows: [] }, codex: { asOf: null, windows: [] } }, progress: { done: 0, total: 0 }, error: null, settings: { plans: {}, modelRules: '' }, language: 'zh-CN', dataDir: '', version: '' };
 let refreshing = false;
 const busy = () => refreshing || status.busy;
 
@@ -43,13 +46,21 @@ function setRange(a, b, preset = null) {
 }
 const usePreset = (id) => setRange(...PRESETS[id](), id);
 
+/** 前后翻一段。正好翻到某个快捷范围时，那个按钮也跟着亮起来。 */
+function step(direction) {
+  const range = data.rows.length ? stepRange(data, state, direction) : null;
+  if (!range) return;
+  setRange(...range, Object.keys(PRESETS).find((id) => String(PRESETS[id]().map(clamp)) === String(range)) ?? null);
+}
+
 /** 固定文字写在 index.html 的 data-t* 属性里，换语言时统一替换。 */
 function translatePage() {
   document.documentElement.lang = status.language;
   for (const [attribute, apply] of [
     ['data-t', (el, text) => { el.textContent = text; }],
     ['data-t-label', (el, text) => el.setAttribute('aria-label', text)],
-    ['data-t-placeholder', (el, text) => el.setAttribute('placeholder', text)]
+    ['data-t-placeholder', (el, text) => el.setAttribute('placeholder', text)],
+    ['data-t-title', (el, text) => el.setAttribute('title', text)]
   ]) for (const el of document.querySelectorAll(`[${attribute}]`)) apply(el, t(el.getAttribute(attribute)));
 }
 
@@ -57,6 +68,8 @@ function drawHeader() {
   $('presets').innerHTML = Object.keys(PRESETS).map((id) => `<button data-preset="${id}" aria-pressed="${state.preset === id}">${t(`preset.${id}`)}</button>`).join('');
   const [from, to] = [data.date(state.from), data.date(state.to)];
   $('span').textContent = state.from === state.to ? t('date.full', from) : t('date.span', t('date.long', from), t('date.long', to), state.to - state.from + 1);
+  $('back').disabled = !stepRange(data, state, -1);
+  $('forward').disabled = !stepRange(data, state, 1);
   $('chips').innerHTML = DIMS.filter((dim) => state.filters[dim] !== null).map((dim) => {
     const k = data.find(dim, state.filters[dim]);
     const name = esc(k < 0 ? state.filters[dim] : data.name(dim, k));
@@ -89,6 +102,8 @@ function paint() {
     return;
   }
   data.focus(state.from, state.to);
+  // 额度条的高度会影响下面图表的大小，所以先画。
+  $('quota').innerHTML = quotaPanel(data, status.quotas);
   drawOverview($('over'), view());
   drawSummary($('sum'), view());
   drawLists(lists, view());
@@ -136,15 +151,45 @@ function toggleFilter(dim, k) {
   document.querySelector(`.row[data-dim="${dim}"][data-k="${k}"]`)?.focus({ preventScroll: true });
 }
 
-async function changeSetting({ name, type, value, checked }) {
-  const next = type === 'checkbox' ? checked : name === 'refreshMinutes' ? Number(value) : value;
-  useStatus(await bridge.settings({ [name]: next }));
-  if (name === 'zone') await quietly(reload());
+function settingPatch({ name, type, value, checked, dataset }) {
+  if (dataset.plan) {
+    const { [dataset.plan]: _old, ...plans } = status.settings.plans;
+    return { plans: Number(value) > 0 ? { ...plans, [dataset.plan]: Number(value) } : plans };
+  }
+  return { [name]: type === 'checkbox' ? checked : name === 'refreshMinutes' ? Number(value) : value };
+}
+
+async function changeSetting(field) {
+  const { name } = field;
+  useStatus(await bridge.settings(settingPatch(field)));
+  if (name === 'zone' || name === 'modelRules') await quietly(reload());
+  if (name === 'modelRules') $('rules-note').textContent = rulesNote(field.value);
   // 换语言后设置窗口本身也要换，重画后把焦点放回原来的选项。
   if (name === 'language') {
-    openSettings($('dialog'), status);
+    openSettings($('dialog'), data, status);
     $('dialog').querySelector('[name="language"]').focus();
   }
+}
+
+async function importOld() {
+  const result = await bridge.importData();
+  if (!result) return;
+  const { days, others, caches, error } = result;
+  $('import-note').textContent = !error ? t('import.done', days, others, caches) : ['import-invalid', 'import-same'].includes(error.code) ? t(`import.${error.code}`) : t('import.failed', error.detail);
+}
+
+/** 打开着窗口或正在输入时，按键归它们用。 */
+function onKey(event) {
+  if ($('dialog').open || event.ctrlKey && event.key !== 'r' || event.altKey || event.metaKey) return;
+  const typing = event.target.matches?.('input, select, textarea');
+  if (event.key === 'F5' || (event.ctrlKey && event.key === 'r')) refresh();
+  else if (event.key === 'Escape' && typing) event.target.blur();
+  else if (typing) return;
+  else if (event.key === 'Escape') { state.filters = noFilters(); draw(); }
+  else if (event.key === '/') $('search').focus();
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { if (event.target.dataset?.edge) return; step(event.key === 'ArrowLeft' ? -1 : 1); }
+  else return;
+  event.preventDefault();
 }
 
 function bind() {
@@ -166,16 +211,21 @@ function bind() {
     const sort = e.target.closest('[data-sort]');
     const session = e.target.closest('[data-session]');
     if (row) toggleFilter(row.dataset.dim, Number(row.dataset.k));
-    else if (sort) { state.sort = sort.dataset.sort; draw(); } else if (session) openSession($('dialog'), data, Number(session.dataset.session));
+    else if (sort) { state.sort = sort.dataset.sort; draw(); } else if (session) openSession($('dialog'), data, Number(session.dataset.session), bridge.turns);
   });
   document.addEventListener('click', (e) => {
     const { action, tool } = e.target.dataset ?? {};
     if (action === 'show-all') { state.filters = noFilters(); usePreset('all'); }
     if (action === 'usage-page') bridge.openUsagePage(tool);
+    if (action === 'data-folder') bridge.openDataFolder();
+    if (action === 'import-data') importOld();
   });
   $('search').addEventListener('input', (e) => { state.query = e.target.value; drawSessions(lists.sessions, view()); });
+  $('back').addEventListener('click', () => step(-1));
+  $('forward').addEventListener('click', () => step(1));
+  document.addEventListener('keydown', onKey);
   $('refresh').addEventListener('click', refresh);
-  $('settings').addEventListener('click', () => openSettings($('dialog'), status));
+  $('settings').addEventListener('click', () => openSettings($('dialog'), data, status));
   $('export').addEventListener('click', () => bridge.exportCsv(
     `tokstrata-${isoDate(data.date(state.from))}-${isoDate(data.date(state.to))}.csv`, toCsv(data, data.rowsIn(state.from, state.to, state.filters))
   ));
