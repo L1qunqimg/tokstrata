@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# 批处理文件用 LF 换行时，cmd 可能找不到标签
+*.cmd text eol=crlf

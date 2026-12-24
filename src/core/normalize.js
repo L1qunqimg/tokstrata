@@ -1,0 +1,57 @@
+import os from 'node:os';
+
+/** Antigravity 的命令行、扩展和旧版会报成不同的 client，这里算同一个工具。 */
+export function toolId(client) {
+  const first = String(client || 'unknown').split(',')[0].trim();
+  return first.startsWith('antigravity') ? 'antigravity' : first;
+}
+
+/** Gemini 会把推理档位拼在模型名后面，去掉才能合并成同一个模型。 */
+export function modelId(model) {
+  const name = String(model || 'unknown').trim();
+  return name.startsWith('gemini') ? name.replace(/(-(tiered|high|medium|low))+$/, '') : name;
+}
+
+/** Claude 桌面版给“无文件夹”聊天建的临时目录。 */
+export const isScratch = (value) => /[\\/]claude-data[\\/].*scratch/i.test(value);
+
+function decode(value) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
+/**
+ * 同一个目录会以 E:\Blog、e:/Blog、file:///e%3A/Blog 等写法出现。
+ * 返回 key 用来合并，path 用来显示；认不出来的返回 key 为空。
+ */
+export function projectOf(raw, home = os.homedir()) {
+  if (!raw) return { key: '', path: '' };
+  let value = String(raw);
+  if (value.startsWith('file://')) value = decode(value.slice(7)).replace(/^\/(?=[a-zA-Z]:)/, '');
+  value = value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/\/\.claude\/worktrees\/.*$/, '');
+  if (!value) return { key: '', path: '' };
+  const windows = /^[a-zA-Z]:/.test(value);
+  if (windows) value = value[0].toUpperCase() + value.slice(1);
+  const fold = (s) => (windows ? s.toLowerCase() : s);
+  if (isScratch(value)) return { key: '~scratch', path: '' };
+  if (fold(value) === fold(home.replace(/\\/g, '/'))) return { key: '~home', path: value };
+  return { key: fold(value), path: value };
+}
+
+const KINDS = { '': 'unknown', '~scratch': 'scratch', '~home': 'home' };
+
+/**
+ * 默认显示最后一级目录名；重名或太短时带上上一级。
+ * 没有具体目录的几种情况返回 kind，名称由界面按语言决定。
+ */
+export function nameProjects(projects) {
+  const leaf = (key) => key.slice(key.lastIndexOf('/') + 1);
+  const count = new Map();
+  for (const { key } of projects) count.set(leaf(key), (count.get(leaf(key)) ?? 0) + 1);
+  return projects.map(({ key, path }) => {
+    if (key in KINDS) return { kind: KINDS[key], name: '' };
+    const parts = path.split('/');
+    const short = parts.at(-1);
+    const unclear = count.get(leaf(key)) > 1 || short.length < 3;
+    return { kind: null, name: unclear && parts.length > 2 ? parts.slice(-2).join('/') : short };
+  });
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+
+# 真实用量、数据库和导出文件都不进仓库
+*.local.*
+*.sqlite
+*.sqlite-*
+/data/
+/exports/

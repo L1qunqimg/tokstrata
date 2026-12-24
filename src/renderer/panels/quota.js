@@ -1,0 +1,65 @@
+import { t } from '../../shared/i18n/index.js';
+import { limitName, toolName } from '../../shared/tools.js';
+import { COL } from '../data.js';
+import { duration, esc } from '../format.js';
+
+const TOOLS = ['claude', 'antigravity', 'codex'];
+/** 有官方用量网页的工具；网址写在主进程里。 */
+const PAGES = ['claude', 'codex'];
+const RECENT_DAYS = 90;
+
+const when = (data, time, now) => t('quota.when', data.indexOf(data.wall(time)) === data.indexOf(data.wall(now)), data.wall(time));
+
+function officialRow(data, window, now, source) {
+  const elapsed = Math.min(1, Math.max(0, (now - window.start) / (window.end - window.start)));
+  const time = when(data, window.end, now);
+  const forecast = elapsed > 0.02 ? t('quota.forecast', Math.round(window.used / elapsed)) : '';
+  const hint = [t('quota.resets', time, duration(window.end - now)), forecast, source].filter(Boolean).join('\n');
+  return `<div class="limit" title="${esc(hint)}">
+    <span>${window.group && window.group !== 'gemini' ? t(`quota.group.${window.group}`) : ''} ${t(`quota.kind.${window.kind}`)}</span>
+    <div class="meter" role="meter" aria-label="${esc(t('quota.used', limitName(window)))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${window.used}"><i style="width:${window.used}%"></i><u style="left:${elapsed * 100}%"></u></div>
+    <span class="num">${t('quota.left', 100 - window.used)}</span><span class="dim num">${time}</span></div>`;
+}
+
+function estimateRow(data, window, now) {
+  const elapsed = Math.min(100, ((now - window.start) / (window.end - window.start)) * 100);
+  const hint = `${t('quota.resets', when(data, window.end, now), duration(window.end - now))}\n${t('quota.estimateNote')}`;
+  return `<div class="limit guess" title="${esc(hint)}">
+    <span>${t('quota.kind.5h')}</span>
+    <div class="meter" role="meter" aria-label="${t('quota.elapsed')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(elapsed)}"><i style="width:${elapsed}%"></i></div>
+    <span class="dim">${t('quota.estimate')}</span><span class="num">${t('quota.about', when(data, window.end, now))}</span></div>`;
+}
+
+const note = (text) => `<p>${text}</p>`;
+
+const BODY = {
+  claude(data, { status, windows, estimate }, now) {
+    const live = windows.filter((w) => w.end > now);
+    if (live.length) return live.map((w) => officialRow(data, w, now)).join('');
+    const guess = estimate && estimate.end > now ? estimateRow(data, estimate, now) : note(t('quota.idle'));
+    // 只有打开了自动查询又没查到时，才需要说明原因。
+    return guess + (['off', 'ok'].includes(status) ? '' : note(t(`quota.${status}`)));
+  },
+  antigravity(data, { status, windows, asOf }, now) {
+    const live = windows.filter((w) => w.end > now);
+    if (live.length) return live.map((w) => officialRow(data, w, now, t('quota.antigravityNote', when(data, asOf, now)))).join('');
+    return note(t(status === 'ok' ? 'quota.full' : `quota.antigravity.${status}`));
+  },
+  codex(data, { asOf, windows }, now) {
+    if (!asOf) return note(t('quota.codex.none'));
+    const live = windows.filter((w) => w.end > now);
+    return live.length ? live.map((w) => officialRow(data, w, now, t('quota.codexNote'))).join('') : note(t('quota.refreshed', data.wall(asOf)));
+  }
+};
+
+/** 每个最近用过的工具一块，按最后使用的日期排。 */
+export function quotaPanel(data, quotas, now = Date.now()) {
+  const last = new Map();
+  for (const r of data.rows) last.set(r[COL.tool], Math.max(last.get(r[COL.tool]) ?? 0, r[COL.day]));
+  const lastDay = (id) => last.get(data.find('tool', id)) ?? -1;
+  return TOOLS.filter((id) => lastDay(id) >= 0 && data.today - lastDay(id) <= RECENT_DAYS && quotas[id].status !== 'hidden')
+    .sort((a, b) => lastDay(b) - lastDay(a) || TOOLS.indexOf(a) - TOOLS.indexOf(b))
+    .map((id) => `<section class="tool-limits" style="--c:var(--${id})">
+      <div><h3><i class="dot"></i>${toolName(id)}</h3>${PAGES.includes(id) ? `<button data-action="usage-page" data-tool="${id}" aria-label="${t('quota.openLabel', toolName(id))}">${t('quota.open')}</button>` : ''}</div>
+      ${BODY[id](data, quotas[id], now)}</section>`).join('');
+}

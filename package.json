@@ -1,0 +1,20 @@
+{
+  "name": "tokstrata",
+  "productName": "TokStrata",
+  "version": "0.1.0",
+  "description": "本地 AI 编程工具的 token 用量大面板：时间轴、额度、模型、项目和会话在一个窗口里联动。",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "src/main/index.js",
+  "engines": { "node": ">=22.15" },
+  "scripts": {
+    "start": "electron .",
+    "demo": "node scripts/demo-server.js",
+    "sync": "node scripts/sync-once.js",
+    "import-cache": "node scripts/import-cache.js",
+    "test": "node --test --test-reporter=spec \"tests/*.test.js\""
+  },
+  "dependencies": { "@tokscale/cli": "4.27.2" },
+  "devDependencies": { "electron": "45.8.2" }
+}
