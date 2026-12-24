@@ -6,9 +6,10 @@
 
 <p><strong>See where your AI coding tokens went, layer by layer.</strong></p>
 
-<p>Claude Code, Codex, Antigravity, WorkBuddy and more, on one timeline.<br>Your usage data never leaves your computer.</p>
+<p>Claude Code, Codex, Antigravity and 50 other AI coding tools, on one timeline.<br>Your usage data never leaves your computer.</p>
 
 <p>
+<a href="https://github.com/L1qunqimg/tokstrata/releases/latest"><img src="https://img.shields.io/github/v/release/L1qunqimg/tokstrata?style=flat-square&label=Release&labelColor=20282d&color=9a83ea" alt="Release"></a>
 <a href="#install"><img src="https://img.shields.io/badge/Windows%2011-x64-4a90e8?style=flat-square&labelColor=20282d" alt="Windows 11: x64"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-17a592?style=flat-square&labelColor=20282d" alt="License: MIT"></a>
 <a href="#privacy"><img src="https://img.shields.io/badge/Telemetry-none-e0713c?style=flat-square&labelColor=20282d" alt="Telemetry: none"></a>
@@ -84,13 +85,73 @@ npm start
 
 ## Supported tools
 
-| Tool | Usage and cost | Session titles | Turn by turn | Limits |
-|---|---|---|---|---|
-| Claude Code | Yes | Yes | Yes | Estimated 5-hour reset time. Exact figures need a CLI sign-in |
-| Codex | Yes | Yes | Yes | 5-hour and weekly |
-| Antigravity | Yes | Yes | Sessions since about September 2026 | 5-hour and weekly |
-| WorkBuddy | Yes | Yes | No | No |
-| DeepSeek Harness, OpenCode, Kiro and [others read by tokscale](https://github.com/junhoyeo/tokscale#readme) | Yes | No | No | No |
+<p align="center">
+  <img src="docs/images/tools/claude.png" width="44" alt="Claude Code" title="Claude Code">
+  <img src="docs/images/tools/codex.png" width="44" alt="Codex" title="Codex">
+  <img src="docs/images/tools/antigravity.png" width="44" alt="Antigravity" title="Antigravity">
+  <img src="docs/images/tools/workbuddy.png" width="44" alt="WorkBuddy" title="WorkBuddy">
+  <img src="docs/images/tools/cursor.png" width="44" alt="Cursor" title="Cursor">
+  <img src="docs/images/tools/grok-build.png" width="44" alt="Grok Build" title="Grok Build">
+  <img src="docs/images/tools/deepseek-harness.png" width="44" alt="DeepSeek Harness" title="DeepSeek Harness">
+  <img src="docs/images/tools/opencode.png" width="44" alt="OpenCode" title="OpenCode">
+  <img src="docs/images/tools/kiro.png" width="44" alt="Kiro" title="Kiro">
+  <img src="docs/images/tools/gemini-cli.png" width="44" alt="Gemini CLI" title="Gemini CLI">
+  <img src="docs/images/tools/copilot.png" width="44" alt="GitHub Copilot CLI" title="GitHub Copilot CLI">
+  <img src="docs/images/tools/qwen.png" width="44" alt="Qwen Code" title="Qwen Code">
+  <img src="docs/images/tools/kimi.png" width="44" alt="Kimi" title="Kimi">
+  <img src="docs/images/tools/cline.png" width="44" alt="Cline" title="Cline">
+  <img src="docs/images/tools/roocode.png" width="44" alt="Roo Code" title="Roo Code">
+  <img src="docs/images/tools/kilo.png" width="44" alt="Kilo" title="Kilo">
+  <img src="docs/images/tools/zed.png" width="44" alt="Zed" title="Zed">
+  <img src="docs/images/tools/droid.png" width="44" alt="Factory Droid" title="Factory Droid">
+  <img src="docs/images/tools/devin.png" width="44" alt="Devin" title="Devin">
+  <img src="docs/images/tools/junie.png" width="44" alt="Junie" title="Junie">
+  <img src="docs/images/tools/openclaw.png" width="44" alt="OpenClaw" title="OpenClaw">
+  <img src="docs/images/tools/hermes.png" width="44" alt="Hermes Agent" title="Hermes Agent">
+  <img src="docs/images/tools/goose.png" width="44" alt="Goose" title="Goose">
+  <img src="docs/images/tools/crush.png" width="44" alt="Crush" title="Crush">
+  <img src="docs/images/tools/augment.png" width="44" alt="Augment Code" title="Augment Code">
+  <img src="docs/images/tools/mistral-vibe.png" width="44" alt="Mistral Vibe" title="Mistral Vibe">
+  <img src="docs/images/tools/mimo.png" width="44" alt="MiMo Code" title="MiMo Code">
+  <img src="docs/images/tools/zcode.png" width="44" alt="ZCode" title="ZCode">
+  <img src="docs/images/tools/qoder.png" width="44" alt="Qoder" title="Qoder">
+  <img src="docs/images/tools/codebuddy.png" width="44" alt="CodeBuddy" title="CodeBuddy">
+  <img src="docs/images/tools/cherry-studio.png" width="44" alt="Cherry Studio" title="Cherry Studio">
+  <img src="docs/images/tools/lm-studio.png" width="44" alt="LM Studio" title="LM Studio">
+  <img src="docs/images/tools/unsloth.png" width="44" alt="Unsloth Studio" title="Unsloth Studio">
+  <img src="docs/images/tools/muse.png" width="44" alt="Muse Code" title="Muse Code">
+  <img src="docs/images/tools/command-code.png" width="44" alt="Command Code" title="Command Code">
+  <img src="docs/images/tools/opencodereview.png" width="44" alt="OpenCodeReview" title="OpenCodeReview">
+  <img src="docs/images/tools/pi.png" width="44" alt="Pi" title="Pi">
+  <img src="docs/images/tools/omp.png" width="44" alt="Oh My Pi" title="Oh My Pi">
+  <img src="docs/images/tools/senpi.png" width="44" alt="Senpi" title="Senpi">
+  <img src="docs/images/tools/prime-agent.png" width="44" alt="Prime Agent" title="Prime Agent">
+  <img src="docs/images/tools/codebuff.png" width="44" alt="Codebuff" title="Codebuff">
+  <img src="docs/images/tools/freebuff.png" width="44" alt="Freebuff" title="Freebuff">
+  <img src="docs/images/tools/mux.png" width="44" alt="Mux" title="Mux">
+  <img src="docs/images/tools/jcode.png" width="44" alt="Jcode" title="Jcode">
+  <img src="docs/images/tools/fx.png" width="44" alt="fx" title="fx">
+  <img src="docs/images/tools/reasonix.png" width="44" alt="Reasonix" title="Reasonix">
+  <img src="docs/images/tools/proma.png" width="44" alt="Proma" title="Proma">
+  <img src="docs/images/tools/raven.png" width="44" alt="Raven" title="Raven">
+  <img src="docs/images/tools/aside.png" width="44" alt="Aside" title="Aside">
+  <img src="docs/images/tools/empryo.png" width="44" alt="Empryo" title="Empryo">
+</p>
+
+<p align="center"><sub>Also Gajae-Code, Kimchi and BB. Hover over an icon to see its name. Names and logos belong to their owners.</sub></p>
+
+If one of these tools keeps its logs on this computer, TokStrata finds them and shows usage and cost without any setup. The reading is done by [tokscale](https://github.com/junhoyeo/tokscale). The first nine have been checked with real logs. The rest go through the same path but have not been checked one by one.
+
+Four tools show more than usage and cost:
+
+| Tool | Session titles | Turn by turn | Limits |
+|---|---|---|---|
+| Claude Code | Yes | Yes | Estimated 5-hour reset time. Exact figures need a CLI sign-in |
+| Codex | Yes | Yes | 5-hour and weekly |
+| Antigravity | Yes | Sessions since about September 2026 | 5-hour and weekly |
+| WorkBuddy | Yes | No | No |
+
+**Not included:** Amp, Trae, Warp, Capy, MiniMax Code, Devin Cloud, Factory Cloud and Hindsight. tokscale can only count them after you sign in or sync with it first, and TokStrata does not do that.
 
 Cursor keeps usage on its own servers, and TokStrata does not sign in to it. If tokscale or Token Monitor on this computer syncs Cursor, TokStrata picks up their cached usage on every refresh, so Cursor numbers are only as recent as their last sync. It reads the usage cache only, never the saved login. Grok Build in Cursor is not part of those records, so TokStrata reads it from Grok Build's own log on this computer and counts it as Cursor. That log does not say which session a request belongs to. For a cache from another computer, use Settings > Import older data and choose the tokscale config folder.
 

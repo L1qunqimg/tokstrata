@@ -31,6 +31,7 @@
 - Cursor 本机没有完整用量，只有 tokscale 或 Token Monitor 同步的缓存（`cursor-cache.js` 每次刷新自动取新的）。同一目录里有登录信息，不要读。Cursor 的 Grok Build 不在那份缓存里，服务器也查不到，用量只在 `~/.grok/agent-host-daemon/daemon.log` 的 `Setting token details` 行，由 `grok-build.js` 转成 Cursor 缓存；这是调试日志，Cursor 更新后可能换格式，数字突然没了先查这里。
 - 更新一次价格在慢的网络上要一分钟，不要放在读用量前面等。没有价格时存下的费用是 0，拿到价格后要补。
 - 一个 Codex 会话可能续写成好几个日志文件，用 `sessionKey()` 归组，不要直接拿日志编号当会话。
+- 不是 tokscale 支持的工具我们都支持。每个时区用自己的 tokscale 配置目录，要先登录或同步的（Trae、Warp、Capy、Amp 等）缓存在用户自己的配置目录里，我们读不到，只有 Cursor 会自动带过来。升级 tokscale 后用 `tokscale clients --json` 看每个工具的读取位置，再更新 README 的支持列表。
 - 在新的 tokscale 配置目录里，第一条命令必须是 `config set timezone`。其他任何命令（包括 `config get`）都会让它固定成系统时区，之后改不了。
 - 界面里的 Date 都是“墙上时间”，只能用 `getUTC*` 读，不要用 `getHours()` 这类跟着电脑时区走的方法。真实时刻先用 `Data.wall()` 换算。
 - 界面文字写在 `src/shared/i18n/`，中英文两份都要加；代码里写死中文会过不了测试。
@@ -50,6 +51,7 @@
 
 ## 文档
 - `README.md` 是英文，`README.zh-CN.md` 是中文，改一份就要同步改另一份。
+- README 的工具图标在 `docs/images/tools/`，图形 96 像素、圆角、四周留 8 像素透明边，浅色深色背景都要看得清。加图标时把来源写进 `THIRD_PARTY_NOTICES.md`。
 - 每个版本的变化写进 `CHANGELOG.md`，发布说明从那里取。
 
 ## 隐私

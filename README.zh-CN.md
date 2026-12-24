@@ -6,9 +6,10 @@
 
 <p><strong>AI 编程用掉的 token，一层一层看清楚。</strong></p>
 
-<p>Claude Code、Codex、Antigravity、WorkBuddy 等工具的用量，都在同一条时间轴上。<br>用量数据不会离开你的电脑。</p>
+<p>Claude Code、Codex、Antigravity 等 53 种 AI 编程工具的用量，都在同一条时间轴上。<br>用量数据不会离开你的电脑。</p>
 
 <p>
+<a href="https://github.com/L1qunqimg/tokstrata/releases/latest"><img src="https://img.shields.io/github/v/release/L1qunqimg/tokstrata?style=flat-square&label=%E7%89%88%E6%9C%AC&labelColor=20282d&color=9a83ea" alt="版本"></a>
 <a href="#安装"><img src="https://img.shields.io/badge/Windows%2011-x64-4a90e8?style=flat-square&labelColor=20282d" alt="Windows 11: x64"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-MIT-17a592?style=flat-square&labelColor=20282d" alt="协议: MIT"></a>
 <a href="#隐私"><img src="https://img.shields.io/badge/%E9%81%A5%E6%B5%8B-%E6%97%A0-e0713c?style=flat-square&labelColor=20282d" alt="遥测: 无"></a>
@@ -84,13 +85,73 @@ npm start
 
 ## 支持的工具
 
-| 工具 | 用量和费用 | 会话标题 | 逐轮明细 | 额度 |
-|---|---|---|---|---|
-| Claude Code | 有 | 有 | 有 | 5 小时刷新时间是推算的，准确的百分比需要登录命令行 |
-| Codex | 有 | 有 | 有 | 5 小时和每周 |
-| Antigravity | 有 | 有 | 大约 2026 年 9 月以后的会话有 | 5 小时和每周 |
-| WorkBuddy | 有 | 有 | 没有 | 没有 |
-| DeepSeek Harness、OpenCode、Kiro，以及 [tokscale 能读的其他工具](https://github.com/junhoyeo/tokscale#readme) | 有 | 没有 | 没有 | 没有 |
+<p align="center">
+  <img src="docs/images/tools/claude.png" width="44" alt="Claude Code" title="Claude Code">
+  <img src="docs/images/tools/codex.png" width="44" alt="Codex" title="Codex">
+  <img src="docs/images/tools/antigravity.png" width="44" alt="Antigravity" title="Antigravity">
+  <img src="docs/images/tools/workbuddy.png" width="44" alt="WorkBuddy" title="WorkBuddy">
+  <img src="docs/images/tools/cursor.png" width="44" alt="Cursor" title="Cursor">
+  <img src="docs/images/tools/grok-build.png" width="44" alt="Grok Build" title="Grok Build">
+  <img src="docs/images/tools/deepseek-harness.png" width="44" alt="DeepSeek Harness" title="DeepSeek Harness">
+  <img src="docs/images/tools/opencode.png" width="44" alt="OpenCode" title="OpenCode">
+  <img src="docs/images/tools/kiro.png" width="44" alt="Kiro" title="Kiro">
+  <img src="docs/images/tools/gemini-cli.png" width="44" alt="Gemini CLI" title="Gemini CLI">
+  <img src="docs/images/tools/copilot.png" width="44" alt="GitHub Copilot CLI" title="GitHub Copilot CLI">
+  <img src="docs/images/tools/qwen.png" width="44" alt="Qwen Code" title="Qwen Code">
+  <img src="docs/images/tools/kimi.png" width="44" alt="Kimi" title="Kimi">
+  <img src="docs/images/tools/cline.png" width="44" alt="Cline" title="Cline">
+  <img src="docs/images/tools/roocode.png" width="44" alt="Roo Code" title="Roo Code">
+  <img src="docs/images/tools/kilo.png" width="44" alt="Kilo" title="Kilo">
+  <img src="docs/images/tools/zed.png" width="44" alt="Zed" title="Zed">
+  <img src="docs/images/tools/droid.png" width="44" alt="Factory Droid" title="Factory Droid">
+  <img src="docs/images/tools/devin.png" width="44" alt="Devin" title="Devin">
+  <img src="docs/images/tools/junie.png" width="44" alt="Junie" title="Junie">
+  <img src="docs/images/tools/openclaw.png" width="44" alt="OpenClaw" title="OpenClaw">
+  <img src="docs/images/tools/hermes.png" width="44" alt="Hermes Agent" title="Hermes Agent">
+  <img src="docs/images/tools/goose.png" width="44" alt="Goose" title="Goose">
+  <img src="docs/images/tools/crush.png" width="44" alt="Crush" title="Crush">
+  <img src="docs/images/tools/augment.png" width="44" alt="Augment Code" title="Augment Code">
+  <img src="docs/images/tools/mistral-vibe.png" width="44" alt="Mistral Vibe" title="Mistral Vibe">
+  <img src="docs/images/tools/mimo.png" width="44" alt="MiMo Code" title="MiMo Code">
+  <img src="docs/images/tools/zcode.png" width="44" alt="ZCode" title="ZCode">
+  <img src="docs/images/tools/qoder.png" width="44" alt="Qoder" title="Qoder">
+  <img src="docs/images/tools/codebuddy.png" width="44" alt="CodeBuddy" title="CodeBuddy">
+  <img src="docs/images/tools/cherry-studio.png" width="44" alt="Cherry Studio" title="Cherry Studio">
+  <img src="docs/images/tools/lm-studio.png" width="44" alt="LM Studio" title="LM Studio">
+  <img src="docs/images/tools/unsloth.png" width="44" alt="Unsloth Studio" title="Unsloth Studio">
+  <img src="docs/images/tools/muse.png" width="44" alt="Muse Code" title="Muse Code">
+  <img src="docs/images/tools/command-code.png" width="44" alt="Command Code" title="Command Code">
+  <img src="docs/images/tools/opencodereview.png" width="44" alt="OpenCodeReview" title="OpenCodeReview">
+  <img src="docs/images/tools/pi.png" width="44" alt="Pi" title="Pi">
+  <img src="docs/images/tools/omp.png" width="44" alt="Oh My Pi" title="Oh My Pi">
+  <img src="docs/images/tools/senpi.png" width="44" alt="Senpi" title="Senpi">
+  <img src="docs/images/tools/prime-agent.png" width="44" alt="Prime Agent" title="Prime Agent">
+  <img src="docs/images/tools/codebuff.png" width="44" alt="Codebuff" title="Codebuff">
+  <img src="docs/images/tools/freebuff.png" width="44" alt="Freebuff" title="Freebuff">
+  <img src="docs/images/tools/mux.png" width="44" alt="Mux" title="Mux">
+  <img src="docs/images/tools/jcode.png" width="44" alt="Jcode" title="Jcode">
+  <img src="docs/images/tools/fx.png" width="44" alt="fx" title="fx">
+  <img src="docs/images/tools/reasonix.png" width="44" alt="Reasonix" title="Reasonix">
+  <img src="docs/images/tools/proma.png" width="44" alt="Proma" title="Proma">
+  <img src="docs/images/tools/raven.png" width="44" alt="Raven" title="Raven">
+  <img src="docs/images/tools/aside.png" width="44" alt="Aside" title="Aside">
+  <img src="docs/images/tools/empryo.png" width="44" alt="Empryo" title="Empryo">
+</p>
+
+<p align="center"><sub>另外还有 Gajae-Code、Kimchi 和 BB。鼠标停在图标上可以看名字。名称和图标归各自的所有者。</sub></p>
+
+这些工具只要把日志存在本机，TokStrata 就能自己找到，显示用量和费用，不用设置。日志由 [tokscale](https://github.com/junhoyeo/tokscale) 读取。前九个用真实日志核对过，其余的走同一套流程，但没有逐个核对。
+
+其中四个还能看到更多：
+
+| 工具 | 会话标题 | 逐轮明细 | 额度 |
+|---|---|---|---|
+| Claude Code | 有 | 有 | 5 小时刷新时间是推算的，准确的百分比需要登录命令行 |
+| Codex | 有 | 有 | 5 小时和每周 |
+| Antigravity | 有 | 大约 2026 年 9 月以后的会话有 | 5 小时和每周 |
+| WorkBuddy | 有 | 没有 | 没有 |
+
+**暂不支持**：Amp、Trae、Warp、Capy、MiniMax Code、Devin Cloud、Factory Cloud 和 Hindsight。它们要先用 tokscale 登录或同步才有数据，TokStrata 不会去做这一步。
 
 Cursor 的用量存在它自己的服务器上，TokStrata 不会去登录。本机的 tokscale 或 Token Monitor 同步过 Cursor 的话，每次刷新都会自动读它们的用量缓存，所以 Cursor 的数字只到它们最后一次同步为止。只读用量缓存，不碰登录信息。Cursor 里的 Grok Build 不在这些记录里，TokStrata 直接读它在本机的运行日志，算在 Cursor 名下；日志没写每次请求属于哪个会话，所以只能看总量。别的电脑上的缓存，可以在“设置”的“导入旧数据”里选 tokscale 的配置文件夹。
 
