@@ -8,7 +8,8 @@ const PORT = Number(process.env.PORT) || 4173;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
 createServer((request, response) => {
-  const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  let name;
+  try { name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname); } catch { response.writeHead(400).end(); return; }
   const file = resolveAsset(name === '/' ? '/index.html' : name);
   if (!file || !existsSync(file) || !statSync(file).isFile()) {
     response.writeHead(404).end();

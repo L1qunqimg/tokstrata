@@ -41,6 +41,7 @@ export function openSettings(dialog, data, { settings, systemZone, dataDir, vers
   const check = (name) => field(name, `<input type="checkbox" name="${name}"${settings[name] ? ' checked' : ''}>`, `${name}Note`);
   const plan = (id) => `<label><span>${esc(toolName(id))}</span><input type="number" data-plan="${esc(id)}" min="0" max="100000" step="any" placeholder="0" value="${settings.plans[id] ?? ''}"></label>`;
 
+  dialog.dataset.panel = 'settings';
   dialog.className = '';
   dialog.innerHTML = `<div class="top"><h2>${t('settings.title')}</h2><button class="act" data-close>${t('action.close')}</button><p>${t('settings.note')}</p></div><div class="body">
     ${field('language', choose('language', [...system, ...Object.entries(LANGUAGES).map(([id, { name }]) => [id, name])]))}

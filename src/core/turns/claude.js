@@ -8,7 +8,7 @@ import { Timeline } from './timeline.js';
 
 const MARKS = ['"type":"assistant"', '"type":"user"'];
 const tokens = (usage) => ({ input: usage.input_tokens, output: usage.output_tokens, cacheRead: usage.cache_read_input_tokens, cacheWrite: usage.cache_creation_input_tokens });
-const plain = (content) => (typeof content === 'string' ? content : (content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('\n'));
+const plain = (content) => (typeof content === 'string' ? content : Array.isArray(content) ? content.filter((block) => block?.type === 'text').map((block) => block.text ?? '').join('\n') : '');
 
 /** 后台任务完成、别的会话发来的消息都会以 user 的身份出现，但不是用户在提问。 */
 const typed = (row) => !row.isMeta && !row.isSidechain && !row.isCompactSummary && (!row.origin?.kind || row.origin.kind === 'human');
@@ -22,11 +22,12 @@ function collect(file, seen, { onAsk = () => {}, turnOf }) {
       const prompt = typed(row) ? cleanPrompt(plain(row.message?.content)) : '';
       if (prompt) onAsk(at, prompt);
     } else if (row.type === 'assistant' && row.message?.usage) {
-      const { id = row.uuid, model, usage, content } = row.message;
+      const { model, usage, content } = row.message;
+      const id = row.message.id ?? row.uuid ?? Symbol();
       if (seen.has(id)) continue;
       const reply = replies.get(id) ?? replies.set(id, { turn: turnOf(at), tools: new Map() }).get(id);
       Object.assign(reply, { at, model, usage });
-      for (const block of content ?? []) if (block.type === 'tool_use') reply.tools.set(block.id, block.name);
+      if (Array.isArray(content)) for (const block of content) if (block?.type === 'tool_use') reply.tools.set(block.id, block.name);
     }
   }
   for (const id of replies.keys()) seen.add(id);
@@ -50,6 +51,8 @@ export function claudeTurns(id, { home = os.homedir(), env = process.env } = {})
     }
   };
   add(collect(file, seen, { onAsk: (at, prompt) => timeline.ask(at, prompt), turnOf: () => timeline.current }));
-  for (const agent of agentFiles(file)) add(collect(agent, seen, { turnOf: (at) => timeline.during(at) }));
+  for (const agent of agentFiles(file)) {
+    try { add(collect(agent, seen, { turnOf: (at) => timeline.during(at) })); } catch { /* 单个子代理日志损坏不影响主会话 */ }
+  }
   return timeline.turns;
 }

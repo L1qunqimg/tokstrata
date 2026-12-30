@@ -45,14 +45,15 @@ function turnChart(turns) {
 const promptOf = (turn) => turn.prompt || t('turns.untitled');
 
 function turnRow(data, turn, i, max) {
-  const start = data.wall(turn.at);
-  const took = turn.end - turn.at < 60_000 ? t('turns.short') : duration(turn.end - turn.at);
+  const valid = Number.isFinite(turn.at);
+  const start = valid ? data.wall(turn.at) : null;
+  const took = !valid || !Number.isFinite(turn.end) || turn.end - turn.at < 60_000 ? t('turns.short') : duration(turn.end - turn.at);
   return `<details class="turn" data-turn="${i}"><summary>
       <span class="num dim">${i + 1}</span><span class="${turn.prompt ? '' : 'dim'}">${esc(promptOf(turn))}</span><span class="num">${tokens(sizeOf(turn))}</span>
       ${shareBar(PARTS.map(({ field, color }) => [color, turn[field]]), 'mini', sizeOf(turn) / max)}
     </summary>
     ${pairs(PARTS.map(({ field, name, color }) => [name, tokens(turn[field]), color]))}
-    <p class="dim">${t('turns.detail', `${t('date.long', start)} ${clock(start)}`, turn.replies, took, esc(turn.models.join(t('list.comma'))))}</p>
+    <p class="dim">${t('turns.detail', start ? `${t('date.long', start)} ${clock(start)}` : '', turn.replies, took, esc(turn.models.join(t('list.comma'))))}</p>
     ${turn.tools.length ? `<p class="dim">${t('turns.tools', turn.tools.map(([name, n]) => `${esc(name)} ${n}`))}</p>` : ''}
   </details>`;
 }
@@ -88,8 +89,8 @@ function showTurns(box, data, { status, turns }, { whole, hasAgents }) {
   svg.addEventListener('pointermove', (event) => {
     const i = indexOf(event);
     if (i === null) { hideTip(); return; }
-    const start = data.wall(turns[i].at);
-    showTip(event, tipTable(t('turns.nth', i + 1, `${t('date.short', start)} ${clock(start)}`), PARTS.filter(({ field }) => turns[i][field]).map(({ field, name, color }) => [color, name, turns[i][field]]), tokens, promptOf(turns[i])));
+    const start = Number.isFinite(turns[i].at) ? data.wall(turns[i].at) : null;
+    showTip(event, tipTable(t('turns.nth', i + 1, start ? `${t('date.short', start)} ${clock(start)}` : ''), PARTS.filter(({ field }) => turns[i][field]).map(({ field, name, color }) => [color, name, turns[i][field]]), tokens, promptOf(turns[i])));
   });
   svg.addEventListener('pointerleave', hideTip);
   // 点柱子跳到下面那一轮并展开。
@@ -128,6 +129,7 @@ export function openSession(dialog, view, k, loadTurns) {
   const bySession = groupBy(rows, COL.session, tokensOf);
   const agents = family.slice(1).sort((a, b) => bySession.get(b) - bySession.get(a));
 
+  dialog.dataset.panel = 'session';
   dialog.className = 'wide';
   dialog.innerHTML = `<div class="top"><h2>${esc(data.title(k))}</h2><button class="act" data-close>${t('action.close')}</button>
     <p>${toolIcon(data.tools[tool].id)}${t('session.meta', esc(data.name('tool', tool)), esc(data.name('project', project)), from === to ? from : t('date.between', from, to))}</p></div><div class="body">

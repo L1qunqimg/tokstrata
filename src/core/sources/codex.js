@@ -24,6 +24,7 @@ function threads(root) {
   let db;
   try {
     db = new DatabaseSync(path.join(root, files[0]), { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 1000');
     // 各版本的字段不一样，取整行再按名字读，缺了哪个字段都不会报错。
     for (const row of db.prepare('SELECT * FROM threads').all()) rows.set(row.id, row);
   } catch { /* 表结构变了就只用 session_index 里的标题 */ } finally { db?.close(); }

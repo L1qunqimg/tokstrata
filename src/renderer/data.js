@@ -28,7 +28,7 @@ export class Data {
     this.zone = snapshot.zone ?? systemZone();
     this.now = this.wall(snapshot.now);
     this.start = new Date(snapshot.base ? Date.parse(`${snapshot.base}T00:00Z`) : Math.floor(this.now / DAY) * DAY);
-    this.today = this.indexOf(this.now);
+    this.today = Math.max(0, this.indexOf(this.now));
     this.extra = this.#extraTools();
     this.focus(0, this.today);
   }

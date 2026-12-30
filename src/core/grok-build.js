@@ -23,8 +23,11 @@ function parse(line) {
   return { usageEventId: `grok-build-${timestamp}-${input}-${outputTokens}`, timestamp: String(timestamp), model, tokenUsage: { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } };
 }
 
-const readEvents = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')).usageEventsDisplay ?? []; } catch { return []; } };
-const dayOf = ({ timestamp }) => new Date(Number(timestamp) || timestamp).toISOString().slice(0, 10);
+const readEvents = (file) => { try { const list = JSON.parse(readFileSync(file, 'utf8')).usageEventsDisplay; return Array.isArray(list) ? list : []; } catch { return []; } };
+const dayOf = ({ timestamp }) => {
+  const ms = Number(timestamp) || Date.parse(timestamp);
+  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : null;
+};
 
 /** 先写到旁边再换过去，免得读到半个文件。内容没变就不写。 */
 function save(file, events) {
@@ -32,7 +35,7 @@ function save(file, events) {
   try { if (readFileSync(file, 'utf8') === text) return; } catch { /* 还没有这个文件 */ }
   const temp = `${file}.${process.pid}.tmp`;
   mkdirSync(path.dirname(file), { recursive: true });
-  try { writeFileSync(temp, text); renameSync(temp, file); } finally { rmSync(temp, { force: true }); }
+  try { writeFileSync(temp, text, 'utf8'); renameSync(temp, file); } finally { rmSync(temp, { force: true }); }
 }
 
 export class GrokBuild {
@@ -49,6 +52,7 @@ export class GrokBuild {
     try {
       const { size } = fstatSync(file);
       if (size < this.offset) this.offset = 0;
+      if (size === this.offset) return;
       const buffer = Buffer.alloc(size - this.offset);
       const length = readSync(file, buffer, 0, buffer.length, this.offset);
       const end = buffer.subarray(0, length).lastIndexOf(10) + 1;
@@ -68,7 +72,7 @@ export class GrokBuild {
     save(this.archive, events);
     mkdirSync(target, { recursive: true });
     const others = readdirSync(target).filter((name) => /^usage.*\.json$/.test(name) && name !== NAME);
-    const taken = new Set(others.flatMap((name) => readEvents(path.join(target, name)).map(dayOf)));
-    save(path.join(target, NAME), events.filter((event) => !taken.has(dayOf(event))));
+    const taken = new Set(others.flatMap((name) => readEvents(path.join(target, name)).map(dayOf).filter(Boolean)));
+    save(path.join(target, NAME), events.filter((event) => { const day = dayOf(event); return day && !taken.has(day); }));
   }
 }

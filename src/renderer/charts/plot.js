@@ -50,7 +50,7 @@ function hourlyBins({ data, state }) {
   const bins = Array.from({ length: 24 }, (_, h) => ({ title: hourRange(h), tick: h % 6 ? '' : `${two(h)}:00`, parts: new Map() }));
   const only = state.filters.tool === null ? -1 : data.find('tool', state.filters.tool);
   for (const [day, hour, tool, tokens, cost] of data.hours) {
-    if (day === state.from && (only < 0 || only === tool)) add(bins[hour].parts, data.series('tool', tool), state.metric === 'cost' ? cost : tokens);
+    if (day === state.from && hour >= 0 && hour < 24 && (only < 0 || only === tool)) add(bins[hour].parts, data.series('tool', tool), state.metric === 'cost' ? cost : tokens);
   }
   return { bins, unit: DAY / 24, start: +data.date(state.from) };
 }
@@ -168,7 +168,7 @@ function rhythm({ data, state, format }, width, height) {
   const out = [];
   rows.forEach((row, r) => {
     out.push(`<text x="${left - 10}" y="${r * h + h / 2 + 4}" text-anchor="end">${row.label}</text>`);
-    row.hours.forEach((v, hour) => out.push(`<rect data-i="${r * 24 + hour}" x="${left + hour * w}" y="${r * h}" width="${w - 4}" height="${h - 4}" rx="4" ${v ? `fill="${shade(v / max)}"` : 'class="none"'}/>`));
+    row.hours.forEach((v, hour) => out.push(`<rect data-i="${r * 24 + hour}" x="${left + hour * w}" y="${r * h}" width="${Math.max(1, w - 4)}" height="${Math.max(1, h - 4)}" rx="4" ${v ? `fill="${shade(v / max)}"` : 'class="none"'}/>`));
   });
   for (let hour = 0; hour < 24; hour += 3) out.push(`<text class="num" x="${left + hour * w}" y="${rows.length * h + 18}">${two(hour)}:00</text>`);
   const partial = state.filters.model !== null || state.filters.project !== null;
@@ -212,7 +212,7 @@ function calendar({ data, state, format }, width, height) {
       out.push(`<text x="${LEFT + week * size}" y="12">${t('date.month', date)}</text>`);
     }
     const look = inRange(i) ? `class="cell" fill="${shade((days.get(i) ?? 0) / max)}"` : 'class="cell out"';
-    out.push(`<rect ${look} data-i="${i}" x="${LEFT + week * size}" y="${22 + row * size}" width="${size - gap}" height="${size - gap}" rx="${gap}"/>`);
+    out.push(`<rect ${look} data-i="${i}" x="${LEFT + week * size}" y="${22 + row * size}" width="${Math.max(1, size - gap)}" height="${Math.max(1, size - gap)}" rx="${gap}"/>`);
   }
   for (const row of [0, 2, 4, 6]) out.push(`<text x="${LEFT - 10}" y="${22 + row * size + size / 2 + 3}" text-anchor="end">${t('date.weekday', data.date(row - shift + 7))}</text>`);
   return {

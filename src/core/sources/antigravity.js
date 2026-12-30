@@ -19,6 +19,7 @@ export function antigravitySessions(ids, { home = os.homedir() } = {}) {
       let db;
       try {
         db = new DatabaseSync(file, { readOnly: true });
+        db.exec('PRAGMA busy_timeout = 1000');
         for (const row of db.prepare('SELECT conversation_id AS id, title, preview, workspace_uris AS workspace FROM conversation_summaries').all()) {
           const title = row.title || row.preview || '';
           const project = firstWorkspace(row.workspace);

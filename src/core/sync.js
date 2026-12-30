@@ -15,7 +15,7 @@ const USAGE_VERSION = '2';
 const PRICES_RETRY = 3_600_000;
 /** 查过以后还是比日志少的，日志没变就隔这么久再查，免得每次刷新都白扫一遍。 */
 const ASK_AGAIN = 3_600_000;
-const count = (n) => Math.round(Number(n) || 0);
+const count = (n) => (Number.isFinite(Number(n)) ? Math.max(0, Math.round(Number(n))) : 0);
 
 /**
  * graph 和按会话的查询字段位置不同，统一成一种行。
@@ -27,7 +27,7 @@ export function usageRow(entry) {
   return {
     client: entry.client, session: entry.sessionId ?? '', model: entry.model ?? entry.modelId ?? 'unknown',
     input: count(t.input), output: count(t.output) + count(t.reasoning), cacheRead: count(t.cacheRead), cacheWrite: count(t.cacheWrite),
-    thinking: count(t.reasoning), cost: Number(entry.cost) || 0, messages: count(entry.messageCount ?? entry.messages)
+    thinking: count(t.reasoning), cost: Number.isFinite(Number(entry.cost)) ? Math.max(0, Number(entry.cost)) : 0, messages: count(entry.messageCount ?? entry.messages)
   };
 }
 
@@ -89,7 +89,7 @@ export class Syncer {
     if (plan.pricedAt) this.store.setMeta('pricesChecked', plan.pricedAt);
     // 有哪天没读全的话，下次还不能当它已经过完了。
     const stored = this.store.toolDays();
-    if ([...plan.tools].every(([key, { day, want }]) => plan.read.has(day) || same(stored.get(key).live, want))) this.store.setMeta('syncedFrom', started);
+    if ([...plan.tools].every(([key, { day, want }]) => { const have = stored.get(key); return plan.read.has(day) || Boolean(have && same(have.live, want)); })) this.store.setMeta('syncedFrom', started);
     this.store.setMeta('syncedAt', this.now());
     return { days: plan.days, detailed: plan.pending.length };
   }
@@ -103,8 +103,9 @@ export class Syncer {
     const repriced = pricedAt !== null && pricedAt !== this.store.getMeta('pricesChecked');
     const unpriced = repriced ? this.store.unpriced() : new Set();
     // 上次完整刷新之前的日子和小时已经过完了，不会再有新会话。一条回复可能跨过整点才写进日志，所以留一小时余量。
-    const last = this.store.getMeta('syncedFrom') ?? this.store.getMeta('syncedAt');
-    const edge = Number(last) - 3_600_000;
+    const rawLast = this.store.getMeta('syncedFrom') ?? this.store.getMeta('syncedAt');
+    const last = rawLast !== null && Number.isFinite(Number(rawLast)) && Number(rawLast) > 0 ? Number(rawLast) : null;
+    const edge = last === null ? 0 : last - 3_600_000;
     const open = last === null ? { day: '', hour: 0 } : { day: zoneDay(edge, this.zone), hour: new Date(wallTime(edge, this.zone)).getUTCHours() };
     const plan = { pricedAt, open, repriced, clients: new Set(), tools: new Map(), pending: [], read: new Set(), timed: new Set(), days: 0, error: null };
     for (const { date: day, clients } of graph) {
@@ -202,7 +203,9 @@ export class Syncer {
 
   async #queryHours(plan, tool, since) {
     const clients = [...plan.clients].filter((client) => toolId(client) === tool);
-    const rows = (await this.tokscale.hours(clients.join(','), since)).map((e) => ({ day: e.hour.slice(0, 10), hour: Number(e.hour.slice(11, 13)), tokens: total([usageRow(e)]), cost: Number(e.cost) || 0 }));
+    const rows = (await this.tokscale.hours(clients.join(','), since))
+      .map((e) => ({ day: e.hour.slice(0, 10), hour: Number(e.hour.slice(11, 13)), tokens: total([usageRow(e)]), cost: Number.isFinite(Number(e.cost)) ? Math.max(0, Number(e.cost)) : 0 }))
+      .filter((row) => Number.isInteger(row.hour) && row.hour >= 0 && row.hour < 24);
     return Map.groupBy(rows, (row) => row.day);
   }
 

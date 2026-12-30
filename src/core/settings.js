@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGUAGES } from '../shared/i18n/index.js';
 import { SKINS } from '../shared/skins.js';
@@ -41,5 +41,9 @@ export function loadSettings(file) {
 
 export function saveSettings(file, settings) {
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+    renameSync(temp, file);
+  } finally { rmSync(temp, { force: true }); }
 }

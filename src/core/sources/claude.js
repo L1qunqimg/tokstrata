@@ -48,10 +48,13 @@ export function readTranscript(file) {
   const buffer = readFileSync(file);
   let title = '';
   for (const type of TITLE_TYPES) {
-    const position = buffer.lastIndexOf(`"type":"${type}"`);
-    if (position < 0) continue;
-    const row = lineAt(buffer, position);
-    title = row?.customTitle ?? row?.aiTitle ?? row?.title ?? row?.summary ?? '';
+    const mark = `"type":"${type}"`;
+    for (let position = buffer.lastIndexOf(mark); position >= 0; position = position > 0 ? buffer.lastIndexOf(mark, position - 1) : -1) {
+      const row = lineAt(buffer, position);
+      if (row?.type !== type) continue;
+      title = row.customTitle ?? row.aiTitle ?? row.title ?? row.summary ?? '';
+      if (title) break;
+    }
     if (title) break;
   }
   return { title, project: folderOf(buffer) };

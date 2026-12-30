@@ -9,11 +9,13 @@ const HALF = 3;
  */
 export function strataSeries(data, state) {
   const [first, last] = [Math.max(0, state.from - HALF), Math.min(data.today - 1, state.to + HALF)];
+  if (last < first) return [];
   const rows = data.rowsIn(first, last, state.filters);
   return data.seriesOrder(state.by).map((key) => {
     const own = groupBy(rows.filter((r) => data.series(state.by, r[COL[state.by]]) === key), COL.day, valueOf(state.metric));
     const values = Array.from({ length: state.to - state.from + 1 }, (_, i) => {
       const [a, b] = [Math.max(first, state.from + i - HALF), Math.min(last, state.from + i + HALF)];
+      if (b < a) return 0;
       let sum = 0;
       for (let day = a; day <= b; day++) sum += own.get(day) ?? 0;
       return sum / (b - a + 1);
@@ -47,7 +49,7 @@ export function rhythmGrid(data, state) {
 
   const only = state.filters.tool === null ? null : data.find('tool', state.filters.tool);
   for (const [day, hour, tool, tokens, cost] of data.hours) {
-    if (day < state.from || day > state.to || (only !== null && only !== tool)) continue;
+    if (day < state.from || day > state.to || hour < 0 || hour > 23 || (only !== null && only !== tool)) continue;
     rows[rowOf(day)].hours[hour] += state.metric === 'cost' ? cost : tokens;
   }
   return { daily, length, rows };

@@ -40,7 +40,7 @@ function officialRow(data, window, now, source, group) {
 }
 
 function estimateRow(data, window, now) {
-  const elapsed = Math.min(100, ((now - window.start) / (window.end - window.start)) * 100);
+  const elapsed = Math.max(0, Math.min(100, ((now - window.start) / (window.end - window.start)) * 100));
   const time = when(data, window.end, now);
   const hint = `${t('quota.resets', time, duration(window.end - now))}\n${t('quota.estimateNote')}`;
   return `<div class="limit guess" data-tip="${esc(hint)}">

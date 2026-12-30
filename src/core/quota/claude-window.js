@@ -42,7 +42,10 @@ export class ClaudeWindow {
 
   read(now = Date.now()) {
     const since = now - LOOKBACK;
-    for (const file of transcripts(this.root)) {
+    const found = transcripts(this.root);
+    const alive = new Set(found);
+    for (const file of this.files.keys()) if (!alive.has(file)) this.files.delete(file);
+    for (const file of found) {
       try { this.#update(file, since); } catch { /* 文件刚被删除或正在写入，下次再读 */ }
     }
     return currentWindow([...this.files.values()].flatMap((entry) => entry.times).filter((time) => time >= since && time <= now), now);

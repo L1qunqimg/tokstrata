@@ -94,7 +94,10 @@ function stillGone(gone, was, now, fresh, recount) {
   const more = back.size + back.output;
   const cap = !recount && fresh.over > sum(appeared) ? Infinity : sum(appeared);
   const room = { sure: Math.max(0, more - fresh.least), other: Math.min(cap, Math.max(0, more - fresh.most)) };
-  const sessions = [...Map.groupBy(gone, (row) => row.session)].sort(([a], [b]) => again.has(b) - again.has(a)).map(([session, rows]) => ({ kind: !session || again.has(session) ? 'sure' : 'other', rows, left: measure(rows) }));
+  const anonymous = (session) => !session || session === NO_SESSION;
+  const sessions = [...Map.groupBy(gone, (row) => row.session)]
+    .sort(([a], [b]) => (again.has(b) - again.has(a)) || (anonymous(b) - anonymous(a)))
+    .map(([session, rows]) => ({ kind: anonymous(session) || again.has(session) ? 'sure' : 'other', rows, left: measure(rows) }));
   const settle = (entry, part, from) => {
     const n = Math.min(entry.left[part], back[from], room[entry.kind]);
     entry.left[part] -= n;

@@ -21,7 +21,9 @@ const noFilters = () => ({ tool: null, model: null, project: null });
 
 const state = { preset: 'month', from: 0, to: 0, span: null, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '', back: null, resume: null };
 /** 下次打开时接着用上次的视图。点进某一天时记的是进去之前的。示例界面不记，截图才每次都一样。 */
-if (window.strata) Object.assign(state, JSON.parse(localStorage.getItem('view') ?? '{}'));
+if (window.strata) {
+  try { Object.assign(state, JSON.parse(localStorage.getItem('view') ?? '{}')); } catch { /* 损坏的本地视图状态直接忽略 */ }
+}
 const remember = () => { if (window.strata) localStorage.setItem('view', JSON.stringify({ preset: (state.back ?? state).preset ?? 'month', metric: state.metric, view: state.resume ?? state.view, by: state.by, sort: state.metric })); };
 let data = new Data({ base: null, now: Date.now(), tools: [], models: [], projects: [], sessions: [], rows: [], hours: [] });
 let status = { busy: true, quotas: { claude: { status: 'off', windows: [], estimate: null }, antigravity: { status: 'loading', windows: [] }, codex: { asOf: null, windows: [] } }, progress: { done: 0, total: 0 }, error: null, settings: { plans: {}, modelRules: '' }, language: 'zh-CN', dataDir: '', version: '' };
@@ -120,7 +122,7 @@ function drawStatus() {
 let painted = null;
 function keepFocus(redraw) {
   const el = document.activeElement;
-  const holder = el.closest('[data-preset], [data-dim], [data-sort], [data-session], [data-action], [data-chip]');
+  const holder = el?.closest('[data-preset], [data-dim], [data-sort], [data-session], [data-action], [data-chip]');
   const same = painted === data;
   redraw();
   painted = data;
@@ -289,7 +291,7 @@ function bind() {
     `tokstrata-${isoDate(data.date(state.from))}-${isoDate(data.date(state.to))}.csv`, toCsv(data, data.rowsIn(state.from, state.to, state.filters))
   ));
   $('dialog').addEventListener('click', (e) => { if (e.target === $('dialog') || e.target.dataset.close !== undefined) $('dialog').close(); });
-  $('dialog').addEventListener('change', (e) => changeSetting(e.target));
+  $('dialog').addEventListener('change', (e) => { if ($('dialog').dataset.panel === 'settings') changeSetting(e.target); });
   bindOverview($('over'), { get: view, setRange, format: (v) => format(v) });
   addEventListener('resize', draw);
 }

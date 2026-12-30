@@ -5,7 +5,8 @@ import { isoDate } from './format.js';
 /** 以 = + - @ 开头的文本会被 Excel 当成公式执行，前面补一个单引号。 */
 export function cell(value) {
   if (typeof value === 'number') return String(value);
-  const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const raw = String(value ?? '');
+  const text = /^(?:[=+\-@\t\r\n]| +[=+\-@])/.test(raw) ? `'${raw}` : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

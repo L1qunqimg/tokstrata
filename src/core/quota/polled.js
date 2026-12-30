@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const MINUTE = 60_000;
@@ -40,10 +40,14 @@ export class PolledQuota {
     const usable = this.value.windows.some((window) => window.end > this.now());
     if (next.status === 'ok') {
       this.value = { ...next, asOf: this.now() };
-      if (this.file) try {
-        mkdirSync(path.dirname(this.file), { recursive: true });
-        writeFileSync(this.file, JSON.stringify({ windows: next.windows, asOf: this.value.asOf }), 'utf8');
-      } catch { /* 存不下来只影响下次启动时的初始显示 */ }
+      if (this.file) {
+        const temp = `${this.file}.${process.pid}.tmp`;
+        try {
+          mkdirSync(path.dirname(this.file), { recursive: true });
+          writeFileSync(temp, JSON.stringify({ windows: next.windows, asOf: this.value.asOf }), 'utf8');
+          renameSync(temp, this.file);
+        } catch { rmSync(temp, { force: true }); /* 存不下来只影响下次启动时的初始显示 */ }
+      }
     } else if (next.status !== 'error' || !usable) this.value = { ...next, asOf: null };
     return this.value;
   }

@@ -16,23 +16,28 @@ export function openZone(dataDir, zone, { tokscale: options, cursor = cursorCach
   const syncer = new Syncer({ store, tokscale, zone, ...callbacks });
   const grokBuild = new GrokBuild({ log: grokLog, archive: path.join(dataDir, 'grok-build.json') });
   let prepared = false;
+  let pending = null;
+  const run = async () => {
+    if (!prepared) {
+      copyMissing(imported, paths.tokscale);
+      await tokscale.pinZone(zone);
+      prepared = true;
+    }
+    if (!syncer.running) {
+      const shared = path.join(imported, 'cursor-cache');
+      for (const from of cursor) takeNewer(from, shared);
+      const target = path.join(paths.tokscale, 'cursor-cache');
+      takeNewer(shared, target);
+      // 读不了就先用上次的，不耽误别的工具。
+      try { grokBuild.update(target); } catch { /* 下次刷新再试 */ }
+    }
+    return syncer.refresh();
+  };
   return {
     store,
-    async refresh() {
-      if (!prepared) {
-        copyMissing(imported, paths.tokscale);
-        await tokscale.pinZone(zone);
-        prepared = true;
-      }
-      if (!syncer.running) {
-        const shared = path.join(imported, 'cursor-cache');
-        for (const from of cursor) takeNewer(from, shared);
-        const target = path.join(paths.tokscale, 'cursor-cache');
-        takeNewer(shared, target);
-        // 读不了就先用上次的，不耽误别的工具。
-        try { grokBuild.update(target); } catch { /* 下次刷新再试 */ }
-      }
-      return syncer.refresh();
+    refresh() {
+      pending ??= run().finally(() => { pending = null; });
+      return pending;
     },
     /** 导入之后调用。 */
     reset() { syncer.reset(); },

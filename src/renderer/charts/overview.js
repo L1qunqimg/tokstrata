@@ -10,8 +10,8 @@ const BASE = 82;
 const svg = (tag, attrs, body = '') => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(' ')}>${body}</${tag}>`;
 
 export function drawOverview(el, { data, state }) {
-  const width = el.clientWidth - PAD * 2;
-  const days = data.today + 1;
+  const width = Math.max(1, el.clientWidth - PAD * 2);
+  const days = Math.max(1, data.today + 1);
   const step = width / days;
   const value = valueOf(state.metric);
   const byDay = new Map();

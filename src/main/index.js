@@ -98,6 +98,8 @@ function notifyLimits() {
   }
 }
 
+const safeName = (name) => path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+
 async function refresh(options) {
   ensureEngine();
   const current = engine;
@@ -105,7 +107,7 @@ async function refresh(options) {
   busy = true;
   pushStatus();
   // 额度可能要等很久，不让它拖住用量的刷新状态。
-  refreshQuotas(options);
+  refreshQuotas(options).catch(() => {});
   const error = await current.call('refresh').then(() => null, (reason) => reason);
   // 等待期间换了时区的话，这次的结果属于旧时区，丢掉。
   if (current !== engine) return;
@@ -183,14 +185,18 @@ function applyBackground() {
 /** 界面只能读到 src/renderer、src/shared 和工具图标。 */
 function handleProtocol() {
   protocol.handle('strata', (request) => {
-    const file = resolveAsset(decodeURIComponent(new URL(request.url).pathname));
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(request.url).pathname); } catch { return new Response('Bad request', { status: 400 }); }
+    const file = resolveAsset(pathname);
     return file ? net.fetch(pathToFileURL(file).href) : new Response('Not found', { status: 404 });
   });
 }
 
 function handleIpc() {
-  ipcMain.handle('snapshot', () => engine.call('snapshot', { modelRules: settings.modelRules }));
-  ipcMain.handle('turns', (_event, { tool, ids }) => {
+  ipcMain.handle('snapshot', () => { ensureEngine(); return engine.call('snapshot', { modelRules: settings.modelRules }); });
+  ipcMain.handle('turns', (_event, { tool, ids } = {}) => {
+    ensureEngine();
+    if (!Array.isArray(ids) || !ids.length) return { status: 'missing', turns: [] };
     const [id, ...related] = ids.map(String);
     return engine.call('turns', { tool: String(tool), id, related, modelRules: settings.modelRules });
   });
@@ -203,6 +209,7 @@ function handleIpc() {
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { title: t('import.title'), properties: ['openDirectory'] });
     if (canceled) return null;
     try {
+      ensureEngine();
       const result = await engine.call('importData', { from: filePaths[0] });
       push('changed');
       return result;
@@ -226,7 +233,7 @@ function handleIpc() {
   });
   ipcMain.handle('export', async (_event, { name, text }) => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      defaultPath: path.join(app.getPath('documents'), path.basename(String(name))), filters: [{ name: 'CSV', extensions: ['csv'] }]
+      defaultPath: path.join(app.getPath('documents'), safeName(name)), filters: [{ name: 'CSV', extensions: ['csv'] }]
     });
     if (canceled) return null;
     await writeFile(filePath, String(text), 'utf8');
@@ -234,7 +241,7 @@ function handleIpc() {
   });
   ipcMain.handle('save-image', async (_event, { name, bytes }) => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      defaultPath: path.join(app.getPath('pictures'), path.basename(String(name))), filters: [{ name: 'PNG', extensions: ['png'] }]
+      defaultPath: path.join(app.getPath('pictures'), safeName(name)), filters: [{ name: 'PNG', extensions: ['png'] }]
     });
     if (canceled) return null;
     await writeFile(filePath, Buffer.from(bytes));

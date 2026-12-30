@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { byTool, less, measure, mergeHours, mergeUsage, NO_SESSION, same, UNSURE } from './history.js';
@@ -63,8 +63,8 @@ export class Store {
   }
 
   transaction(work) {
-    this.db.exec('BEGIN');
-    try { const result = work(); this.db.exec('COMMIT'); return result; } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    this.db.exec('BEGIN IMMEDIATE');
+    try { const result = work(); this.db.exec('COMMIT'); return result; } catch (error) { try { this.db.exec('ROLLBACK'); } catch { /* 锁冲突等情况下事务可能已自动结束 */ } throw error; }
   }
 
   /**
@@ -136,9 +136,12 @@ export class Store {
 
   /** 这些天这些工具的日志整个没有了，把用量和小时都挪到 gone 里。 */
   vanish(list) {
+    if (!list.length) return;
     this.transaction(() => {
       for (const { day, tool } of list) {
-        const { live, gone, hours, goneHours } = this.read(day).get(tool);
+        const entry = this.read(day).get(tool);
+        if (!entry) continue;
+        const { live, gone, hours, goneHours } = entry;
         this.#writeUsage('usage', day, tool, []);
         this.#writeUsage('gone', day, tool, [...gone, ...live]);
         this.#writeHours('hours', day, tool, []);
@@ -150,7 +153,16 @@ export class Store {
   /** 大规模重算之前留一份副本，放在数据库旁边。已经有同名的就不再写，先留下的那份更完整。 */
   backup(name) {
     const file = path.join(path.dirname(this.file), name);
-    if (this.file !== ':memory:' && !existsSync(file)) this.db.prepare('VACUUM INTO ?').run(file);
+    if (this.file === ':memory:' || existsSync(file)) return;
+    const temp = `${file}.${process.pid}.tmp`;
+    rmSync(temp, { force: true });
+    try {
+      this.db.prepare('VACUUM INTO ?').run(temp);
+      renameSync(temp, file);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      throw error;
+    }
   }
 
   /** 只返回库里还没有标题记录的会话。 */
@@ -176,6 +188,14 @@ export class Store {
     for (const r of rows) put.run(r.client, r.id, r.title ?? '', r.project ?? '', r.parent ?? '');
   }
 
+  #fillSessions(rows) {
+    const put = this.db.prepare(`INSERT INTO sessions (client, id, title, project, parent) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET
+      title = CASE WHEN title = '' THEN excluded.title ELSE title END,
+      project = CASE WHEN project = '' THEN excluded.project ELSE project END,
+      parent = CASE WHEN parent = '' THEN excluded.parent ELSE parent END`);
+    for (const r of rows) put.run(r.client, r.id, r.title ?? '', r.project ?? '', r.parent ?? '');
+  }
+
   putSessions(rows) { this.transaction(() => this.#writeSessions(rows)); }
 
   /** 全部用量，日志里还有的和已经没有的都在。没有会话编号的，session 是空的。 */
@@ -193,16 +213,17 @@ export class Store {
    */
   absorb(file) {
     const other = new DatabaseSync(file, { readOnly: true });
+    other.exec('PRAGMA busy_timeout = 5000');
     try {
       const theirs = dayReader(other);
       const version = other.prepare("SELECT value FROM meta WHERE key = 'usageVersion'").get()?.value ?? '1';
       const days = other.prepare('SELECT DISTINCT day FROM usage').all().map((row) => row.day);
       if (other.prepare("SELECT 1 FROM sqlite_master WHERE name = 'gone'").get()) days.push(...other.prepare('SELECT DISTINCT day FROM gone').all().map((row) => row.day));
-      const titled = new Set(this.db.prepare("SELECT client, id FROM sessions WHERE title <> ''").all().map((row) => `${row.client}/${row.id}`));
-      const sessions = other.prepare('SELECT * FROM sessions').all().filter((row) => !titled.has(`${row.client}/${row.id}`));
+      const sessions = other.prepare('SELECT * FROM sessions').all();
       return this.transaction(() => {
         const changed = new Set();
-        const recount = this.getMeta('usageVersion') !== null && version !== this.getMeta('usageVersion');
+        const ownVersion = this.getMeta('usageVersion');
+        const recount = ownVersion !== null && version !== ownVersion;
         for (const day of new Set(days)) {
           const mine = this.read(day);
           for (const [tool, that] of theirs(day)) {
@@ -220,9 +241,9 @@ export class Store {
             this.#writeHours('gone_hours', day, tool, that.goneHours);
           }
         }
-        // 那边是旧算法数的，下次刷新要按重算处理。
-        if (changed.size && recount) this.setMeta('usageVersion', version);
-        this.#writeSessions(sessions);
+        // 那边是旧算法数的，下次刷新要按重算处理；不能把旧本地版本号改成新版本号。
+        if (changed.size && ownVersion !== null && Number(version) < Number(ownVersion)) this.setMeta('usageVersion', version);
+        this.#fillSessions(sessions);
         return changed.size;
       });
     } finally { other.close(); }

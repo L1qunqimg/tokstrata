@@ -10,6 +10,7 @@ export function workbuddySessions(ids, { home = os.homedir() } = {}) {
     let db;
     try {
       db = new DatabaseSync(file, { readOnly: true });
+      db.exec('PRAGMA busy_timeout = 1000');
       for (const row of db.prepare('SELECT id, cwd, custom_title AS custom, title FROM sessions').all()) {
         found.set(row.id, { title: row.custom || row.title || '', project: row.cwd ?? '' });
       }

@@ -29,7 +29,10 @@ function newestLogs(root) {
   if (!existsSync(root)) return [];
   return readdirSync(root, { recursive: true }).map(String)
     .filter((name) => /^rollout-.*\.jsonl(\.zst)?$/.test(path.basename(name)))
-    .map((name) => { const file = path.join(root, name); const { mtimeMs, size } = statSync(file); return { file, mtimeMs, size }; })
+    .flatMap((name) => {
+      const file = path.join(root, name);
+      try { const { mtimeMs, size } = statSync(file); return [{ file, mtimeMs, size }]; } catch { return []; }
+    })
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
