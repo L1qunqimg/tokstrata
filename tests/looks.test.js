@@ -10,7 +10,8 @@ import { drawPlot } from '../src/renderer/charts/plot.js';
 import { bands } from '../src/renderer/charts/strata.js';
 import { COL, Data, tokensOf, total } from '../src/renderer/data.js';
 import { strataSeries } from '../src/renderer/grids.js';
-import { cardSvg } from '../src/renderer/panels/card.js';
+import { annualFacts, cardSvg } from '../src/renderer/panels/card.js';
+import { setLanguage } from '../src/shared/i18n/index.js';
 import { drawLists } from '../src/renderer/panels/lists.js';
 import { toolIcon } from '../src/renderer/panels/parts.js';
 import { quotaPanel } from '../src/renderer/panels/quota.js';
@@ -204,5 +205,98 @@ describe('战报图', () => {
     const rows = data.rowsIn(0, data.today, none);
     const claude = rows.filter((r) => r[COL.tool] === data.find('tool', 'claude'));
     assert.ok(draw(ranges.全部).includes(`${Math.round((total(claude, tokensOf) / total(rows, tokensOf)) * 100)}%`));
+  });
+});
+
+describe('年度总结战报图', () => {
+  const drawAnnual = (range, options = {}, own = data) => cardSvg(
+    { data: own, state: { filters: none, by: 'model', metric: 'cost', ...range }, status: { settings: { plans: { claude: 100 } } } },
+    { layout: 'annual', icons: {}, logo: '', colorOf: (name) => `[${name}]`, ...options }
+  );
+  const words = (svg) => svg.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const multiMonth = (base, totalDays, entries, hours = []) => new Data({
+    base, now: Date.parse(`${base}T12:00Z`) + (totalDays - 1) * 86_400_000, zone: 'UTC', sessions: [],
+    models: [{ name: 'm', forms: ['m'] }],
+    tools: ['claude', 'codex', 'antigravity', 'workbuddy'].map((id) => ({ id, name: id })),
+    projects: ['secret-proj'].map((name) => ({ kind: null, name, path: `D:/${name}`, forms: 1 })),
+    rows: entries.map(([day, tool, n, cost = 1]) => [day, tool, 0, 0, -1, n, 0, 0, 0, cost, 2]),
+    hours: hours.map((h) => [...h, 0])
+  });
+
+  it('不带项目名、会话标题、路径或筛选模型名，且不含未替换变量或坏数字', () => {
+    const secrets = [...data.projects.flatMap(({ name, path: where }) => [name, where]), ...data.sessions.map(({ title }) => title)];
+    const ranges = [{ from: data.today, to: data.today }, { from: data.today - 20, to: data.today }, { from: 0, to: data.today }];
+    const filters = [none, ...data.projects.map((_, k) => ({ ...none, project: data.key('project', k) })), ...data.models.map((_, k) => ({ ...none, model: data.key('model', k) }))];
+    for (const range of ranges) for (const filter of filters) {
+      if (!data.rowsIn(range.from, range.to, filter).length) continue;
+      const svg = drawAnnual({ ...range, filters: filter }, { withCost: true });
+      assert.deepEqual([...secrets, filter.model].filter((text) => text && svg.includes(text)), []);
+      assert.doesNotMatch(svg, /var\(|NaN|Infinity|undefined/);
+      assert.doesNotMatch(svg, /<(?![/a-z])/);
+    }
+  });
+
+  it('默认不显示费用与订阅倍数，开启 withCost 后才显示', () => {
+    const off = drawAnnual({ from: 0, to: data.today });
+    assert.doesNotMatch(off, /\$|倍/);
+    const on = drawAnnual({ from: 0, to: data.today }, { withCost: true });
+    assert.match(on, /\$[\d,.]+/);
+    assert.match(on, /倍/);
+  });
+
+  it('全年 12 个月与跨年区间渲染正确，包含月度地层、活跃天数、连击与峰值', () => {
+    // 2026 全年 365 天
+    const entries = Array.from({ length: 12 }, (_, m) => [m * 30, m < 6 ? 2 : 0, 1000 * (m + 1)]);
+    entries.push([1, 2, 1200], [2, 2, 1500]);
+    const fullYear = multiMonth('2026-01-01', 365, entries);
+    const svg = drawAnnual({ from: 0, to: 364 }, {}, fullYear);
+    assert.match(words(svg), /2026 年度总结/);
+    assert.match(words(svg), /月度地层/);
+    assert.match(words(svg), /14 天/);
+    assert.match(words(svg), /3 天/);
+    assert.match(svg, /<clipPath id="annual-clip">/);
+    assert.doesNotMatch(svg, /var\(|NaN|Infinity|undefined/);
+
+    // 跨年 2025-10 到 2026-03
+    const cross = multiMonth('2025-10-01', 180, [[0, 2, 500], [40, 2, 500], [70, 0, 600], [100, 0, 700], [130, 1, 800], [160, 1, 900]]);
+    const crossSvg = drawAnnual({ from: 0, to: 179 }, {}, cross);
+    assert.match(words(crossSvg), /2025–2026 年度总结/);
+    assert.match(words(crossSvg), /25\/10/);
+    assert.match(words(crossSvg), /26\/3/);
+  });
+
+  it('主力工具演变覆盖单一工具、2-3 段切换与 4 段以上轮换', () => {
+    const single = multiMonth('2026-01-01', 90, [[0, 0, 100], [35, 0, 200], [70, 0, 300]]);
+    assert.match(annualFacts(single, { from: 0, to: 89, filters: none }, {}, false).evolution.text, /连续 3 个月位居第一/);
+
+    const twoEras = multiMonth('2026-01-01', 120, [[0, 2, 100], [35, 2, 100], [70, 0, 200], [100, 0, 200]]);
+    assert.match(annualFacts(twoEras, { from: 0, to: 119, filters: none }, {}, false).evolution.text, /→/);
+
+    const fourEras = multiMonth('2026-01-01', 150, [[0, 0, 100], [35, 1, 100], [70, 2, 100], [100, 0, 100], [130, 3, 100]]);
+    assert.match(annualFacts(fourEras, { from: 0, to: 149, filters: none }, {}, false).evolution.text, /登顶月榜/);
+  });
+
+  it('筛了项目或模型后不显示最猛时段，自动回退到活跃日均', () => {
+    const own = multiMonth('2026-06-01', 60, [[0, 0, 1000], [35, 1, 2000]], [[0, 22, 0, 1000], [35, 22, 1, 2000]]);
+    assert.match(words(drawAnnual({ from: 0, to: 59 }, {}, own)), /22:00/);
+    const filtered = drawAnnual({ from: 0, to: 59, filters: { ...none, project: 'D:/secret-proj' } }, {}, own);
+    assert.doesNotMatch(words(filtered), /22:00/);
+    assert.match(words(filtered), /活跃日均/);
+  });
+
+  it('单日与单月区间回退为柱状分布，英文版不泄漏中文', () => {
+    const oneMonth = multiMonth('2026-12-01', 10, [[0, 0, 100], [5, 1, 300], [9, 2, 200]], [[9, 10, 2, 200]]);
+    assert.match(words(drawAnnual({ from: 0, to: 9 }, {}, oneMonth)), /用量分布/);
+    assert.match(words(drawAnnual({ from: 9, to: 9 }, {}, oneMonth)), /200/);
+
+    setLanguage('en');
+    try {
+      const enData = new Data(sampleSnapshot(now, 210, 'UTC', 'en'));
+      const enSvg = drawAnnual({ from: 0, to: enData.today }, { withCost: true }, enData);
+      assert.doesNotMatch(enSvg, /[\u4e00-\u9fff]/);
+      assert.match(words(enSvg), /YEAR IN REVIEW/);
+      assert.match(words(enSvg), /Monthly strata/);
+      assert.match(words(enSvg), /Lead tool shift/);
+    } finally { setLanguage('zh-CN'); }
   });
 });
