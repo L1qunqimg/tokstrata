@@ -93,7 +93,7 @@ it('同一个工具有两组额度时都写组名，只有一组时不写', () =
 describe('连续天数', () => {
   // 今天是第 8 天。费用一律是 0，也就是用的都是没有标价的模型。
   const at = (days, range = { from: 0, to: 8 }) => streaks(new Data({
-    base: '2026-12-15', now: Date.UTC(2026, 11, 23, 12), zone: 'UTC', hours: [], tools: [], models: [{ name: 'm', forms: ['m'] }], projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }], sessions: [],
+    base: '2026-12-15', now: Date.UTC(2026, 11, 23, 12), zone: 'UTC', hours: [], tools: [{ id: 'cursor', name: 'Cursor' }], models: [{ name: 'm', forms: ['m'] }], projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }], sessions: [],
     rows: days.map((d) => [d, 0, 0, 0, -1, 5, 0, 0, 0, 0, 1])
   }), { ...range, filters: none, metric: 'cost' });
 
@@ -116,6 +116,20 @@ it('1 号当天不预测月底用量', () => {
     return el.innerHTML.match(/月底约 <b>(\S+)<\/b>/)?.[1];
   };
   assert.deepEqual([forecast('2026-12-01T00:00Z'), forecast('2026-12-01T18:00Z'), forecast('2026-12-02T00:00Z')], [undefined, undefined, '31000']);
+});
+
+it('单独说今天用了多少，超过平时一整天才说倍数', () => {
+  const today = (amounts, range = {}) => {
+    const data = new Data({
+      base: '2026-12-01', now: Date.UTC(2026, 11, 3, 12), zone: 'UTC', hours: [], tools: [{ id: 'claude', name: 'Claude Code' }], models: [{ name: 'm', forms: ['m'] }], projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }], sessions: [],
+      rows: amounts.map((n, day) => [day, 0, 0, 0, -1, n, 0, 0, 0, 1, 1])
+    });
+    const el = {};
+    drawSummary(el, { data, state: { from: 0, to: data.today, metric: 'tokens', filters: none, ...range }, status: { settings: { plans: {} } }, format: String });
+    return el.innerHTML.match(/今天到现在[^<]*<b>[^/]*<\/b>[^<]*/)?.[0].replace(/<[^>]+>/g, '');
+  };
+  assert.deepEqual([today([100, 200, 300]), today([100, 200, 30]), today([100, 200, 152]), today([100, 200, 300], { to: 1 }), today([100, 200, 300], { from: 2 })],
+    ['今天到现在 300，是平时一天的 2.0 倍。', '今天到现在 30。', '今天到现在 152。', undefined, undefined]);
 });
 
 describe('会话列表', () => {

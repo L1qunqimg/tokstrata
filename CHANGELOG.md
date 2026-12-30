@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.3.0
+
+New styles, a new chart and a share card, plus many fixes to the interface. How usage is counted has not changed.
+
+**Added**
+
+- Three styles in Settings, each with a light and a dark version: Slate (the default), Core and Ink. Core adds textures to the four main colors in the chart.
+- Strata, a new chart that averages seven days around each day, leaving out today until it is over, and shows how each layer grows or shrinks.
+- Share card: an image of the current range to save or copy. It never includes project names, session titles or prompts, and cost is off by default.
+- Tool icons, which you can turn off in Settings.
+- A line about today: how much you have used so far and, once it passes a usual day, how many times that is.
+- After you select a day or week in a chart, a button takes you back to the range you started from.
+- TokStrata opens with the preset range, chart, colors and measure you used last. A range you dragged yourself is not kept, so it opens on This month.
+- Session details list how many times each kind of tool was called.
+
+**Changed**
+
+- Tools other than Claude Code, Codex, Antigravity and WorkBuddy were all gray. The three you use most now have their own colors.
+- Limit bars show in a lighter color where you are heading by the time they reset. This replaces the small vertical mark.
+- The limit in the trend chart now marks only which days it covers. The filled part looked like a date.
+- When the chart is colored by model or project, the matching list uses the same colors.
+- The trend chart uses more of its height. When it groups days by week, a first or last week that is not complete is lighter.
+- The four token types are easier to tell apart, and cache reads no longer stand out the most.
+- The line about plan fees now says that it only counts tools with a fee.
+- The usage page link in the limits strip is now the ↗ next to the tool name.
+- When no tool is selected, Rhythm and Calendar are tinted instead of plain gray, except in Ink.
+- The top bar stays in place while the page scrolls, and has a tidy second row in narrow windows.
+- Settings that are on or off are now switches, and the time zone menu uses the full width.
+
+**Fixed**
+
+- The Close button in session details and Settings was hidden under the Windows caption buttons, so clicking it could maximize the window.
+- In narrow windows with no data yet, the message covered Refresh and Settings.
+- The chart was drawn slightly too small when the window first opened.
+- Keyboard focus was lost every time the window redrew, at least once a minute. It now stays in place, except in the lists when new data arrives.
+- Changing the time zone could move a range you had dragged by a few days, or reset it to today.
+- An empty chart showed an axis of 0, 1, 1, 1, and the axis was wrong for very small costs.
+- In the cost view, models without a price were always marked as new.
+- Hovering over a chart put a gray layer on top of the bars.
+- Every supported tool now shows its proper name. Most of them used to show an internal ID, such as `roocode`.
+
+### 中文
+
+新增界面风格、地层图和战报，另外修正了很多界面问题。用量的统计方法没有变。
+
+**新增**
+
+- 设置里可以选三种风格，每种都有浅色和深色：岩板（默认）、岩芯、墨。岩芯给图上主要的四种颜色加了纹理。
+- 地层图：每天取前后共 7 天的平均，看各层的厚薄怎么变。今天还没过完，不算在内。
+- 战报：把现在选的这段时间生成一张图，可以保存或复制。图上没有项目名、会话标题和提问，费用默认不显示。
+- 工具图标，可以在设置里关掉。
+- 单独说今天用了多少；超过平时一整天时，会写是几倍。
+- 在图上点进某一天或某一周以后，有按钮回到最初的范围。
+- 打开时接着用上次的快捷范围、图表、上色方式和统计口径。自己拖出来的范围不记，会回到“本月”。
+- 会话详情里列出每种工具各调用了多少次。
+
+**改动**
+
+- Claude Code、Codex、Antigravity、WorkBuddy 以外的工具以前都是灰色，现在用得最多的三个有自己的颜色。
+- 额度条用浅色画出照现在的速度、到刷新时会用到哪里，代替原来的小竖线。
+- 走势图上的额度只标它管哪几天，不再画用掉的比例，那段长度容易被看成日期。
+- 图按模型或项目上色时，下面对应的列表用同一组颜色。
+- 走势图的柱子更高；按周合并时，首尾不满一周的画淡一些。
+- 四种 token 成分更容易分辨，占比最大的缓存读取不再最抢眼。
+- 订阅费那句写明只算填了月费的工具。
+- 额度栏的“官方用量页”改成工具名旁边的 ↗。
+- 没选工具时，作息和日历带一点颜色，不再是灰白的；“墨”除外。
+- 往下滚时顶栏不动，窄窗口时整齐地排成两行。
+- 设置里的勾选框改成开关，时区菜单改成整行宽。
+
+**修正**
+
+- 会话详情和设置里的“关闭”被 Windows 的窗口按钮盖住，点它可能会把窗口最大化。
+- 窗口较窄又还没有数据时，提示文字盖住了“刷新”和“设置”。
+- 刚打开窗口时，图会整体偏小一圈。
+- 界面每次重画都会丢掉键盘焦点，至少每分钟一次。现在会放回原处，列表在读到新数据时除外。
+- 换时区后，自己拖出来的日期范围可能会移动几天，或者变成今天。
+- 图上没有用量时，纵轴会写成 0、1、1、1；费用很小时，纵轴的刻度也不对。
+- 看费用时，没有标价的模型总是标成“新”。
+- 鼠标放在图上时，柱子会蒙上一层灰。
+- 支持的工具都显示正式名字了，以前大部分显示的是内部编号，比如 `roocode`。
+
 ## 0.2.1
 
 Fixes from a full review of 0.2.0. Updating is recommended, especially if you use the portable version.

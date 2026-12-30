@@ -33,7 +33,7 @@ SOFTWARE.
 
 - 来源：https://github.com/Javis603/token-monitor
 - 协议：MIT，Copyright (c) 2026 Javis
-- 用法：代码参考了它的实现思路后重新编写，涉及下面几处，没有直接复制代码文件。README 里的大部分工具图标来自它，见下面的“工具图标”。
+- 用法：代码参考了它的实现思路后重新编写，涉及下面几处，没有直接复制代码文件。大部分工具图标来自它，见下面的“工具图标”。
   - `src/core/quota/claude.js`：Claude 额度接口的地址、请求头和字段含义。
   - `src/core/quota/antigravity.js`：调用 `agy` 查额度的参数和版本界限。
   - `src/core/sources/antigravity.js`：从 `conversation_summaries.db` 读取会话标题和所属项目。
@@ -43,7 +43,7 @@ SOFTWARE.
 
 ## 工具图标
 
-`docs/images/tools/` 里的图标只用在 README，不在安装包里。它们由下面两个项目的图标缩小而成，两个项目都是 MIT 协议：
+`docs/images/tools/` 里的图标用在 README 和界面里，安装包里也有。它们由下面两个项目的图标缩小而成，两个项目都是 MIT 协议：
 
 - [tokscale](https://github.com/junhoyeo/tokscale) 的 `.github/assets/`：Roo Code、Crush、Codebuff、Freebuff、Mux、Aside、Empryo。协议原文见上面的 tokscale 一节。
 - [Token Monitor](https://github.com/Javis603/token-monitor) 的 `.github/assets/tools-icon/`：其余全部。协议原文如下。

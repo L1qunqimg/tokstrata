@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n/index.js';
 import { limitName, toolName } from '../../shared/tools.js';
 import { COL } from '../data.js';
 import { duration, esc } from '../format.js';
+import { toolIcon } from './parts.js';
 
 const TOOLS = ['claude', 'antigravity', 'codex'];
 /** 有官方用量网页的工具；网址写在主进程里。 */
@@ -28,11 +29,12 @@ function officialRow(data, window, now, source, group) {
   const elapsed = Math.min(1, Math.max(0, (now - window.start) / (window.end - window.start)));
   const time = when(data, window.end, now);
   const early = runsOutAt(window, now);
-  const forecast = elapsed > 0.05 ? t('quota.forecast', Math.round(window.used / elapsed)) : '';
+  const pace = elapsed > 0.05 && window.used > 0 && window.used < 100 ? Math.round(window.used / elapsed) : null;
+  const forecast = pace === null ? '' : t('quota.forecast', pace);
   const hint = [t('quota.resets', time, duration(window.end - now)), forecast, source].filter(Boolean).join('\n');
-  return `<div class="limit" title="${esc(hint)}">
+  return `<div class="limit" data-tip="${esc(hint)}">
     <span>${group} ${t(`quota.kind.${window.kind}`)}</span>
-    <div class="meter" role="meter" aria-label="${esc(t('quota.used', limitName(window)))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${window.used}"><i style="width:${window.used}%"></i><u style="left:${elapsed * 100}%"></u></div>
+    <div class="meter" role="meter" aria-label="${esc(t('quota.used', limitName(window)))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${window.used}" aria-valuetext="${esc(`${window.used}%${forecast && `, ${forecast}`}`)}"><i class="next" style="width:${Math.min(100, pace ?? 0)}%"></i><i style="width:${window.used}%"></i></div>
     <span class="num">${t('quota.left', 100 - window.used)}</span>
     ${early ? `<span class="num warn">${t('quota.early', when(data, early, now))}</span>` : `<span class="num dim">${t('quota.at', time)}</span>`}</div>`;
 }
@@ -41,7 +43,7 @@ function estimateRow(data, window, now) {
   const elapsed = Math.min(100, ((now - window.start) / (window.end - window.start)) * 100);
   const time = when(data, window.end, now);
   const hint = `${t('quota.resets', time, duration(window.end - now))}\n${t('quota.estimateNote')}`;
-  return `<div class="limit guess" title="${esc(hint)}">
+  return `<div class="limit guess" data-tip="${esc(hint)}">
     <span>${t('quota.kind.5h')}</span>
     <div class="meter" role="meter" aria-label="${t('quota.elapsed')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(elapsed)}"><i style="width:${elapsed}%"></i></div>
     <span class="dim">${t('quota.estimate')}</span><span class="num">${t('quota.at', t('quota.about', time))}</span></div>`;
@@ -77,6 +79,6 @@ export function quotaPanel(data, quotas, now = Date.now()) {
   return TOOLS.filter((id) => lastDay(id) >= 0 && data.today - lastDay(id) <= RECENT_DAYS && quotas[id].status !== 'hidden')
     .sort((a, b) => lastDay(b) - lastDay(a) || TOOLS.indexOf(a) - TOOLS.indexOf(b))
     .map((id) => `<section class="tool-limits" style="--c:var(--${id})">
-      <div><h2><i class="dot"></i>${toolName(id)}</h2>${PAGES.includes(id) ? `<button data-action="usage-page" data-tool="${id}" aria-label="${t('quota.openLabel', toolName(id))}">${t('quota.open')}</button>` : ''}</div>
+      <h2>${toolIcon(id)}<i class="dot"></i>${toolName(id)}${PAGES.includes(id) ? `<button data-action="usage-page" data-tool="${id}" title="${t('quota.open')}" aria-label="${t('quota.openLabel', toolName(id))}">↗</button>` : ''}</h2>
       <div class="limits">${BODY[id](data, quotas[id], now)}</div></section>`).join('');
 }

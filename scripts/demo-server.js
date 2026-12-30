@@ -2,18 +2,15 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
-import { PROJECT_ROOT } from '../src/core/paths.js';
+import { resolveAsset } from '../src/core/assets.js';
 
-const SOURCE = path.join(PROJECT_ROOT, 'src');
 const PORT = Number(process.env.PORT) || 4173;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 
 createServer((request, response) => {
   const name = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-  const shared = name.startsWith('/shared/');
-  const root = path.join(SOURCE, shared ? 'shared' : 'renderer');
-  const file = path.normalize(path.join(shared ? SOURCE : root, name === '/' ? 'index.html' : name));
-  if (!file.startsWith(root + path.sep) || !existsSync(file) || !statSync(file).isFile()) {
+  const file = resolveAsset(name === '/' ? '/index.html' : name);
+  if (!file || !existsSync(file) || !statSync(file).isFile()) {
     response.writeHead(404).end();
     return;
   }

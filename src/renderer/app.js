@@ -3,21 +3,26 @@ import { offsetLabel } from '../shared/zone.js';
 import { bindOverview, drawOverview } from './charts/overview.js';
 import { drawPlot } from './charts/plot.js';
 import { toCsv } from './csv.js';
-import { Data, DIMS } from './data.js';
+import { Data, DIMS, tokensOf, total } from './data.js';
 import { clock, dollars, esc, isoDate, tokens } from './format.js';
-import { drawLists, drawSessions } from './panels/lists.js';
+import { openCard } from './panels/card.js';
+import { COLORED, drawLists, drawSessions } from './panels/lists.js';
 import { quotaPanel } from './panels/quota.js';
 import { openSession } from './panels/session.js';
 import { openSettings, rulesNote } from './panels/settings.js';
 import { drawSummary } from './panels/summary.js';
 import { PRESETS, presetRange, stepRange } from './range.js';
 import { sampleBridge } from './sample.js';
+import { hideTip, showTip, textTip } from './tooltip.js';
 
 const $ = (id) => document.getElementById(id);
 const bridge = window.strata ?? sampleBridge();
 const noFilters = () => ({ tool: null, model: null, project: null });
 
-const state = { preset: 'month', from: 0, to: 0, span: null, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '' };
+const state = { preset: 'month', from: 0, to: 0, span: null, metric: 'tokens', view: 'trend', by: 'tool', filters: noFilters(), sort: 'tokens', query: '', back: null, resume: null };
+/** 下次打开时接着用上次的视图。点进某一天时记的是进去之前的。示例界面不记，截图才每次都一样。 */
+if (window.strata) Object.assign(state, JSON.parse(localStorage.getItem('view') ?? '{}'));
+const remember = () => { if (window.strata) localStorage.setItem('view', JSON.stringify({ preset: (state.back ?? state).preset ?? 'month', metric: state.metric, view: state.resume ?? state.view, by: state.by, sort: state.metric })); };
 let data = new Data({ base: null, now: Date.now(), tools: [], models: [], projects: [], sessions: [], rows: [], hours: [] });
 let status = { busy: true, quotas: { claude: { status: 'off', windows: [], estimate: null }, antigravity: { status: 'loading', windows: [] }, codex: { asOf: null, windows: [] } }, progress: { done: 0, total: 0 }, error: null, settings: { plans: {}, modelRules: '' }, language: 'zh-CN', dataDir: '', version: '' };
 let refreshing = false;
@@ -32,8 +37,28 @@ const clamp = (day) => Math.max(0, Math.min(data.today, day));
 function setRange(a, b, preset = null, span = null) {
   state.from = clamp(Math.min(a, b));
   state.to = clamp(Math.max(a, b));
-  Object.assign(state, { preset, span });
+  Object.assign(state, { preset, span, back: null });
+  fitView();
   draw();
+}
+/** 地层图画不了单独一天：选到一天时先换成走势，离开后再换回来。中途自己换过图就不换了。 */
+function fitView() {
+  const single = state.from === state.to;
+  if (single && state.view === 'strata') Object.assign(state, { view: 'trend', resume: 'strata' });
+  else if (!single && state.resume) Object.assign(state, { view: state.resume, resume: null });
+}
+/** 在图上点进某一天或某一周，留一个回到最初范围的按钮。 */
+function drill(a, b) {
+  const { from, to, preset, span } = state;
+  if (a === from && b === to) return;
+  const back = state.back ?? { from, to, preset, span };
+  setRange(a, b);
+  state.back = back;
+}
+function goBack() {
+  const { from, to, preset, span } = state.back;
+  // 快捷范围重新算一遍，中间可能过了零点。
+  if (preset && presetRange(data, preset)) usePreset(preset); else setRange(from, to, null, span);
 }
 function usePreset(id) {
   const range = presetRange(data, id);
@@ -66,7 +91,9 @@ function drawHeader() {
   $('span').textContent = state.from === state.to ? t('date.full', from) : t('date.span', t('date.long', from), t('date.long', to), state.to - state.from + 1);
   $('back').disabled = !stepRange(data, state, -1);
   $('forward').disabled = !stepRange(data, state, 1);
-  $('chips').innerHTML = DIMS.filter((dim) => state.filters[dim] !== null).map((dim) => {
+  const { back } = state;
+  const backChip = back ? `<button class="chip" data-chip="back">‹ <span>${t('range.return', back.preset ? t(`preset.${back.preset}`) : t('date.between', t('date.long', data.date(back.from)), t('date.long', data.date(back.to))))}</span></button>` : '';
+  $('chips').innerHTML = backChip + DIMS.filter((dim) => state.filters[dim] !== null).map((dim) => {
     const k = data.find(dim, state.filters[dim]);
     const name = esc(k < 0 ? state.filters[dim] : data.name(dim, k));
     return `<button class="chip" data-chip="${dim}" aria-label="${t('filter.remove', name)}"><span>${name}</span>✕</button>`;
@@ -74,7 +101,7 @@ function drawHeader() {
   for (const group of ['metric', 'view', 'by']) {
     for (const button of $(group).children) button.setAttribute('aria-pressed', String(button.dataset.v === state[group]));
   }
-  $('by').style.visibility = state.view === 'trend' ? '' : 'hidden';
+  $('by').style.visibility = COLORED.includes(state.view) ? '' : 'hidden';
 }
 
 const errorText = ({ code, detail }) => (code === 'tokscale-missing' ? t('error.tokscale-missing') : t('error.other', detail));
@@ -89,10 +116,30 @@ function drawStatus() {
   $('refresh').disabled = busy();
 }
 
+/** 重画会换掉按钮。记住键盘焦点在哪一个上面，画完放回去；数据换过以后序号会变，列表里的就不找了。 */
+let painted = null;
+function keepFocus(redraw) {
+  const el = document.activeElement;
+  const holder = el.closest('[data-preset], [data-dim], [data-sort], [data-session], [data-action], [data-chip]');
+  const same = painted === data;
+  redraw();
+  painted = data;
+  if (!holder || el.isConnected || (!same && (holder.dataset.k || holder.dataset.session))) return;
+  const again = document.querySelector(Object.entries(holder.dataset).map(([key, value]) => `[data-${key}="${CSS.escape(value)}"]`).join(''));
+  (again?.matches('button') ? again : again?.querySelector('button'))?.focus({ preventScroll: true });
+}
+
 function paint() {
+  hideTip();
+  remember();
+  keepFocus(drawAll);
+}
+
+function drawAll() {
   drawHeader();
   drawStatus();
   $('welcome').hidden = data.rows.length > 0;
+  $('card').disabled = !total(data.rowsIn(state.from, state.to, state.filters), tokensOf);
   if (!data.rows.length) {
     $('welcome-text').textContent = status.error ? errorText(status.error) : t(busy() ? 'welcome.loading' : 'welcome.empty');
     return;
@@ -103,32 +150,42 @@ function paint() {
   drawOverview($('over'), view());
   drawSummary($('sum'), view());
   drawLists(lists, view());
-  drawPlot($('plot'), $('legend'), view(), setRange);
+  drawPlot($('plot'), $('legend'), view(), drill);
 }
 
 let frame = 0;
 function draw() { frame ||= requestAnimationFrame(() => { frame = 0; paint(); }); }
 
+/** 选中的起止日期。换到没用过的时区时会先来一份空数据，序号这时没有意义，要靠它等有数据了再换算回来。 */
+let held = { range: [], back: [] };
+
 async function reload() {
-  const before = data;
-  data = new Data(await bridge.snapshot());
-  if (state.preset) [state.from, state.to] = presetRange(data, state.preset) ?? [0, 0];
-  else {
-    // 新读到更早的记录时起点会前移，保持选中的日期不变。
-    [state.from, state.to] = [state.from, state.to].map((day) => clamp(data.indexOf(before.date(day))));
+  // 等快照的时候可能又触发了一次，所以拿到以后再看换之前是哪一份。
+  const next = new Data(await bridge.snapshot());
+  if (data.rows.length) {
+    const dates = (range) => (range ? [data.date(range.from), data.date(range.to)] : []);
+    held = { range: dates(state), back: dates(state.back) };
   }
+  data = next;
+  // 新读到更早的记录时起点会前移，保持选中的日期不变。
+  const moved = (dates) => dates.map((date) => clamp(data.indexOf(date)));
+  if (state.back) [state.back.from, state.back.to] = moved(held.back);
+  [state.from, state.to] = state.preset ? presetRange(data, state.preset) ?? [0, 0] : moved(held.range);
+  fitView();
   draw();
 }
 
 /** 换时区时旧的请求会被取消，属于正常情况，新数据随后就到。 */
 const quietly = (promise) => promise.catch(() => {});
 
+let translated = false;
 function useStatus(next) {
-  const translate = next.language !== status.language || !document.documentElement.dataset.theme;
+  const translate = next.language !== status.language || !translated;
+  translated = true;
   status = next;
   setLanguage(status.language);
   if (translate) translatePage();
-  applyTheme();
+  applyLook(status.settings);
   draw();
 }
 
@@ -144,7 +201,6 @@ function toggleFilter(dim, k) {
   const key = data.key(dim, k);
   state.filters[dim] = state.filters[dim] === key ? null : key;
   paint();
-  document.querySelector(`.row[data-dim="${dim}"][data-k="${k}"]`)?.focus({ preventScroll: true });
 }
 
 function settingPatch({ name, type, value, checked, dataset }) {
@@ -192,12 +248,14 @@ function bind() {
   $('presets').addEventListener('click', (e) => { if (e.target.dataset.preset) usePreset(e.target.dataset.preset); });
   $('chips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-chip]');
-    if (chip) { state.filters[chip.dataset.chip] = null; draw(); }
+    if (chip?.dataset.chip === 'back') goBack();
+    else if (chip) { state.filters[chip.dataset.chip] = null; draw(); }
   });
   for (const group of ['metric', 'view', 'by']) {
     $(group).addEventListener('click', (e) => {
       if (!e.target.dataset.v) return;
       state[group] = e.target.dataset.v;
+      if (group === 'view') state.resume = null;
       if (group === 'metric' && ['tokens', 'cost'].includes(state.sort)) state.sort = state.metric;
       draw();
     });
@@ -221,6 +279,11 @@ function bind() {
   $('forward').addEventListener('click', () => step(1));
   document.addEventListener('keydown', onKey);
   $('refresh').addEventListener('click', refresh);
+  for (const id of ['quota', 'sum']) {
+    $(id).addEventListener('pointermove', (e) => showTip(e, textTip(e.target.closest('[data-tip]'))));
+    $(id).addEventListener('pointerleave', hideTip);
+  }
+  $('card').addEventListener('click', () => openCard($('dialog'), { ...view(), state: structuredClone(state) }, bridge));
   $('settings').addEventListener('click', () => openSettings($('dialog'), data, status));
   $('export').addEventListener('click', () => bridge.exportCsv(
     `tokstrata-${isoDate(data.date(state.from))}-${isoDate(data.date(state.to))}.csv`, toCsv(data, data.rowsIn(state.from, state.to, state.filters))
@@ -232,16 +295,17 @@ function bind() {
 }
 
 const darkMode = matchMedia('(prefers-color-scheme: dark)');
-function applyTheme() {
-  const { theme } = status.settings;
-  document.documentElement.dataset.theme = theme === 'light' || theme === 'dark' ? theme : darkMode.matches ? 'dark' : 'light';
+function applyLook({ theme, skin, icons }) {
+  Object.assign(document.documentElement.dataset, { theme: theme === 'light' || theme === 'dark' ? theme : darkMode.matches ? 'dark' : 'light', skin, icons: icons ? 'on' : 'off' });
 }
 
 async function start() {
+  // 设置要等一会儿才读到，先按系统深浅和网址里的风格画，不然会闪一下浅色。
+  applyLook({ theme: 'system', skin: new URLSearchParams(location.search).get('skin') ?? 'slate', icons: true });
   document.body.classList.toggle('overlay', bridge.platform === 'win32' || bridge.platform === 'linux');
   document.body.classList.toggle('mac', bridge.platform === 'darwin');
   bind();
-  darkMode.addEventListener('change', applyTheme);
+  darkMode.addEventListener('change', () => applyLook(status.settings));
   bridge.onChanged(() => quietly(reload()));
   bridge.onStatus(useStatus);
   useStatus(await bridge.status());

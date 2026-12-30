@@ -5,7 +5,9 @@ import { DAY } from './format.js';
 export const COL = { day: 0, tool: 1, model: 2, project: 3, session: 4, input: 5, output: 6, cacheRead: 7, cacheWrite: 8, cost: 9, messages: 10 };
 export const DIMS = ['tool', 'model', 'project'];
 
+/** 这四个的颜色固定。别的工具里用得最多的三个从 --t1 起各领一个颜色，再多的归到“其他”。 */
 const TOOL_COLORS = ['antigravity', 'claude', 'workbuddy', 'codex'];
+const EXTRA_COLORS = ['--t1', '--t2', '--t3'];
 const SERIES_COLORS = ['--s1', '--s2', '--s3', '--s4'];
 
 export const tokensOf = (r) => r[COL.input] + r[COL.output] + r[COL.cacheRead] + r[COL.cacheWrite];
@@ -27,7 +29,18 @@ export class Data {
     this.now = this.wall(snapshot.now);
     this.start = new Date(snapshot.base ? Date.parse(`${snapshot.base}T00:00Z`) : Math.floor(this.now / DAY) * DAY);
     this.today = this.indexOf(this.now);
+    this.extra = this.#extraTools();
     this.focus(0, this.today);
+  }
+
+  /** 看全部历史，不看选的时间，这样换时间段时颜色不会变。谁领哪个颜色按第一次用的先后，前三名内部换位不影响；有新的挤进前三时，其余的可能跟着换。 */
+  #extraTools() {
+    const rows = this.rows.filter((r) => !TOOL_COLORS.includes(this.tools[r[COL.tool]].id));
+    const chosen = new Set([...groupBy(rows, COL.tool, tokensOf)].sort((a, b) => b[1] - a[1]).slice(0, EXTRA_COLORS.length).map(([k]) => k));
+    const since = new Map();
+    for (const r of rows) since.set(r[COL.tool], Math.min(since.get(r[COL.tool]) ?? Infinity, r[COL.day]));
+    // 同一天开始用的按编号排，不能靠行的顺序，日志被清理后顺序会变。
+    return [...chosen].sort((a, b) => since.get(a) - since.get(b) || (this.tools[a].id < this.tools[b].id ? -1 : 1));
   }
 
   /** 真实时刻换成所选时区的墙上时间。 */
@@ -80,12 +93,12 @@ export class Data {
 
   /** 没有固定颜色的都归到 -1，画图时合成“其他”。 */
   series(dim, k) {
-    const known = dim === 'tool' ? TOOL_COLORS.includes(this.tools[k].id) : this.top[dim].includes(k);
+    const known = dim === 'tool' ? TOOL_COLORS.includes(this.tools[k].id) || this.extra.includes(k) : this.top[dim].includes(k);
     return known ? k : -1;
   }
 
   seriesOrder(dim) {
-    const known = dim === 'tool' ? TOOL_COLORS.map((id) => this.tools.findIndex((tool) => tool.id === id)).filter((k) => k >= 0) : this.top[dim];
+    const known = dim === 'tool' ? TOOL_COLORS.map((id) => this.tools.findIndex((tool) => tool.id === id)).filter((k) => k >= 0).concat(this.extra) : this.top[dim];
     return [...known, -1];
   }
 
@@ -93,6 +106,7 @@ export class Data {
 
   color(dim, k) {
     if (k === -1 || this.series(dim, k) === -1) return 'var(--other)';
-    return dim === 'tool' ? `var(--${this.tools[k].id})` : `var(${SERIES_COLORS[this.top[dim].indexOf(k)]})`;
+    if (dim !== 'tool') return `var(${SERIES_COLORS[this.top[dim].indexOf(k)]})`;
+    return `var(${this.extra.includes(k) ? EXTRA_COLORS[this.extra.indexOf(k)] : `--${this.tools[k].id}`})`;
   }
 }

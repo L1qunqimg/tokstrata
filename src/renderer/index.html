@@ -10,36 +10,45 @@
 </head>
 <body>
 <header>
-  <h1>TokStrata</h1>
+  <h1><svg viewBox="30 28 196 200" aria-hidden="true"><clipPath id="cores"><path d="M36 118a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v98a6 6 0 0 1-6 6H42a6 6 0 0 1-6-6z"/><path d="M102 44a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v172a6 6 0 0 1-6 6h-40a6 6 0 0 1-6-6z"/><path d="M168 84a10 10 0 0 1 10-10h32a10 10 0 0 1 10 10v132a6 6 0 0 1-6 6h-40a6 6 0 0 1-6-6z"/></clipPath><g clip-path="url(#cores)"><path fill="var(--codex)" d="M-10-10h276v276H-10z"/><path fill="var(--workbuddy)" d="M-10 94c70 14 120-28 170-4s70 34 110 20v170H-10z"/><path fill="var(--claude)" d="M-10 152c70 16 120-34 170-14s70 20 110 8v130H-10z"/><path fill="var(--antigravity)" d="M-10 196c70 10 120-22 170-10s70 16 110 6v90H-10z"/></g></svg>TokStrata</h1>
   <div class="seg" id="presets" role="group" data-t-label="preset.label"></div>
   <div class="span"><button class="act" id="back" data-t-label="range.back" data-t-title="range.backKey">‹</button><span class="dim" id="span"></span><button class="act" id="forward" data-t-label="range.forward" data-t-title="range.forwardKey">›</button></div>
   <span class="dim" id="state" role="status"></span>
   <div class="seg" id="metric" role="group" data-t-label="metric.label"><button data-v="tokens" data-t="metric.tokens"></button><button data-v="cost" data-t="metric.cost"></button></div>
   <div class="acts"><button class="act" id="refresh" data-t="action.refresh" data-t-title="action.refreshKey"></button>
+  <button class="act" id="card" data-t="action.card"></button>
   <button class="act" id="export" data-t="action.export"></button>
   <button class="act" id="settings" data-t="action.settings"></button></div>
 </header>
-<div id="over" data-t-label="overview.label"></div>
-<div id="quota"></div>
-<section class="mid">
-  <div class="sum" id="sum"></div>
-  <div class="chart">
-    <div class="tools">
-      <div class="seg" id="view" role="group" data-t-label="view.label"><button data-v="trend" data-t="view.trend"></button><button data-v="rhythm" data-t="view.rhythm"></button><button data-v="calendar" data-t="view.calendar"></button></div>
-      <div id="chips"></div>
-      <div class="seg" id="by" role="group" data-t-label="by.label"><button data-v="tool" data-t="by.tool"></button><button data-v="model" data-t="by.model"></button><button data-v="project" data-t="by.project"></button></div>
+<main>
+  <div id="over" data-t-label="overview.label"></div>
+  <div id="quota"></div>
+  <section class="mid">
+    <div class="sum" id="sum"></div>
+    <div class="chart">
+      <div class="tools">
+        <div class="seg" id="view" role="group" data-t-label="view.label"><button data-v="trend" data-t="view.trend"></button><button data-v="strata" data-t="view.strata"></button><button data-v="rhythm" data-t="view.rhythm"></button><button data-v="calendar" data-t="view.calendar"></button></div>
+        <div id="chips"></div>
+        <div class="seg" id="by" role="group" data-t-label="by.label"><button data-v="tool" data-t="by.tool"></button><button data-v="model" data-t="by.model"></button><button data-v="project" data-t="by.project"></button></div>
+      </div>
+      <div id="plot"></div>
+      <div class="legend" id="legend"></div>
     </div>
-    <div id="plot"></div>
-    <div class="legend" id="legend"></div>
-  </div>
-</section>
-<section class="low">
-  <div class="pane"><div><h2 data-t="panel.tool"></h2></div><div class="list" id="tools"></div></div>
-  <div class="pane"><div><h2 data-t="panel.model"></h2></div><div class="list" id="models"></div></div>
-  <div class="pane"><div><h2 data-t="panel.project"></h2></div><div class="list" id="projects"></div></div>
-  <div class="pane"><div><h2 data-t="panel.sessions"></h2><input type="search" id="search" data-t-placeholder="search.placeholder" data-t-label="search.label" data-t-title="search.key"></div><div class="list" id="sessions"></div></div>
-</section>
+  </section>
+  <section class="low">
+    <div class="pane"><div><h2 data-t="panel.tool"></h2></div><div class="list" id="tools"></div></div>
+    <div class="pane"><div><h2 data-t="panel.model"></h2></div><div class="list" id="models"></div></div>
+    <div class="pane"><div><h2 data-t="panel.project"></h2></div><div class="list" id="projects"></div></div>
+    <div class="pane"><div><h2 data-t="panel.sessions"></h2><label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input type="search" id="search" data-t-placeholder="search.placeholder" data-t-label="search.label" data-t-title="search.key"><kbd aria-hidden="true">/</kbd></label></div><div class="list" id="sessions"></div></div>
+  </section>
+</main>
 <div id="welcome" hidden><p id="welcome-text"></p></div>
+<svg class="defs" aria-hidden="true">
+  <pattern id="tex1" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1"/><circle cx="6" cy="6" r="1"/></pattern>
+  <pattern id="tex2" width="12" height="10" patternUnits="userSpaceOnUse"><path d="M0 .5H12M0 5.5H12M3 .5V5.5M9 5.5V10"/></pattern>
+  <pattern id="tex3" width="12" height="8" patternUnits="userSpaceOnUse"><path d="M1 2H6M7 6H12"/></pattern>
+  <pattern id="tex4" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 8 8-1M-1 1 1-1M6 8 8 6"/></pattern>
+</svg>
 <div id="tip" popover="manual"></div>
 <dialog id="dialog"></dialog>
 </body>

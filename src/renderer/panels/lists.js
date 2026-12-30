@@ -1,13 +1,17 @@
 import { t } from '../../shared/i18n/index.js';
 import { COL, costOf, DIMS, groupBy, tokensOf, valueOf } from '../data.js';
 import { dollars, esc, tokens } from '../format.js';
+import { toolIcon } from './parts.js';
 
+/** 会按工具、模型或项目上色的图。 */
+export const COLORED = ['trend', 'strata'];
 const LIMIT = 200;
 const note = (text) => `<p class="empty">${text}</p>`;
 const empty = () => note(`${t('empty.range')} <button data-action="show-all">${t('empty.showAll')}</button>`);
 
 function change(now, before) {
-  if (!before) return t('change.new');
+  // 0 是上一段用过、但没有标价，不算新的。
+  if (!before) return before === 0 ? '' : t('change.new');
   const x = now / before - 1;
   if (x > 9.99) return t('change.tenfold');
   const rounded = Math.round(Math.abs(x) * 100);
@@ -39,13 +43,16 @@ function drawRanking(el, dim, { data, state, format }) {
     const tool = data.series('tool', r[COL.tool]);
     bar.set(tool, (bar.get(tool) ?? 0) + value(r));
   }
+  // 图按模型或项目上色时，对应的列表也用同一组颜色，才能和图例对上。平时横条按工具分段。
+  const matching = dim !== 'tool' && state.by === dim && COLORED.includes(state.view);
+  const segments = (k) => (matching ? [[data.color(dim, k), 1]] : data.seriesOrder('tool').filter((tool) => split.get(k).get(tool) > 0).map((tool) => [data.color('tool', tool), split.get(k).get(tool)]));
   const chosen = state.filters[dim] === null ? -1 : data.find(dim, state.filters[dim]);
 
   el.classList.toggle('nod', !comparable);
   el.innerHTML = ranking.length ? ranking.map(([k, v]) => `
     <button class="row" data-dim="${dim}" data-k="${k}" aria-pressed="${k === chosen}" title="${esc(hint(data, dim, k))}">
-      <span>${esc(data.name(dim, k))}</span><span class="num">${state.metric === 'cost' && !v ? t('unpriced') : format(v)}</span><span class="d num">${comparable ? change(v, before.get(k)) : ''}</span>
-      <span class="mini" style="width:${Math.max(0.6, (v / max) * 100)}%">${data.seriesOrder('tool').filter((tool) => split.get(k).get(tool) > 0).map((tool) => `<i style="--c:${data.color('tool', tool)};flex:${split.get(k).get(tool)}"></i>`).join('')}</span>
+      <span>${dim === 'tool' ? toolIcon(data.tools[k].id) : ''}${esc(data.name(dim, k))}</span><span class="num">${state.metric === 'cost' && !v ? t('unpriced') : format(v)}</span><span class="d num">${comparable && (v || state.metric !== 'cost') ? change(v, before.get(k)) : ''}</span>
+      <span class="mini" style="width:${Math.max(0.6, (v / max) * 100)}%">${segments(k).map(([color, size]) => `<i style="--c:${color};flex:${size}"></i>`).join('')}</span>
     </button>`).join('') : empty();
 }
 

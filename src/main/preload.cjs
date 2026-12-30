@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('strata', {
   importData: () => ipcRenderer.invoke('import-data'),
   settings: (patch) => ipcRenderer.invoke('settings', patch),
   exportCsv: (name, text) => ipcRenderer.invoke('export', { name, text }),
+  saveImage: (name, bytes) => ipcRenderer.invoke('save-image', { name, bytes }),
+  copyImage: (bytes) => ipcRenderer.invoke('copy-image', bytes),
   onChanged: listen('changed'),
   onStatus: listen('status')
 });

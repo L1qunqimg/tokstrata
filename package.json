@@ -1,7 +1,7 @@
 {
   "name": "tokstrata",
   "productName": "TokStrata",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Local token usage dashboard for AI coding tools: timeline, limits, models, projects and sessions in one linked view.",
   "author": "L1qunqimg",
   "license": "MIT",
@@ -23,7 +23,7 @@
   "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
   "build": {
     "appId": "app.tokstrata",
-    "files": ["src/**/*", "assets/icon.ico"],
+    "files": ["src/**/*", "docs/images/tools/*.png", "assets/icon.ico"],
     "extraFiles": ["LICENSE", "THIRD_PARTY_NOTICES.md"],
     "asarUnpack": ["node_modules/@tokscale/**/*"],
     "electronLanguages": ["en-US", "zh-CN"],

@@ -1,9 +1,9 @@
 import { t } from '../../shared/i18n/index.js';
-import { column } from '../charts/plot.js';
+import { column, stack } from '../charts/plot.js';
 import { COL, costOf, groupBy, tokensOf, total } from '../data.js';
 import { axisLabel, clock, dollars, duration, esc, niceMax, percent, tokens } from '../format.js';
 import { hideTip, showTip, tipTable } from '../tooltip.js';
-import { pairs, PARTS, shareBar } from './parts.js';
+import { pairs, PARTS, shareBar, toolIcon } from './parts.js';
 
 const WIDTH = 516;
 const LEFT = 44;
@@ -30,20 +30,15 @@ function turnChart(turns) {
   const max = niceMax(Math.max(...turns.map(sizeOf)));
   const y = (v) => base - (v / max) * (base - top);
   const out = [0.5, 1].map((f) => `<line class="grid" x1="${LEFT}" x2="${WIDTH}" y1="${y(max * f)}" y2="${y(max * f)}"/><text class="num" x="${LEFT - 8}" y="${y(max * f) + 4}" text-anchor="end">${axisLabel(max * f, 'tokens')}</text>`);
+  turns.forEach((_, i) => out.push(`<rect class="hit" data-turn="${i}" x="${LEFT + i * step}" y="0" width="${step}" height="${base}"/>`));
   turns.forEach((turn, i) => {
     const x = LEFT + i * step + (step - bar) / 2;
-    const parts = PARTS.filter(({ field }) => turn[field] > 0);
-    let stacked = 0;
-    parts.forEach(({ field, color }, j) => {
-      // 柱子太细时留缝会看不见颜色，只在够宽时留。
-      const bottom = y(stacked) - (j && bar > 6 ? 2 : 0);
-      stacked += turn[field];
-      out.push(column(x, Math.min(bottom, y(stacked)), bottom, bar, color, j === parts.length - 1));
-    });
-    if (i % every(turns.length) === 0) out.push(`<text class="num" x="${LEFT + (i + 0.5) * step}" y="133" text-anchor="middle">${i + 1}</text>`);
+    out.push(stack(x, bar, y, PARTS.filter(({ field }) => turn[field] > 0).map(({ field, color }) => ({ value: turn[field], color }))));
+    // 最后一轮总要标出来，和它挨得太近的那个让位。
+    const left = turns.length - 1 - i;
+    if (!left || (i % every(turns.length) === 0 && left >= every(turns.length))) out.push(`<text class="num" x="${LEFT + (i + 0.5) * step}" y="133" text-anchor="middle">${i + 1}</text>`);
   });
   out.push(`<line class="grid" x1="${LEFT}" x2="${WIDTH}" y1="${base}" y2="${base}"/>`);
-  turns.forEach((_, i) => out.push(`<rect class="hit" data-turn="${i}" x="${LEFT + i * step}" y="0" width="${step}" height="${base}"/>`));
   return `<svg viewBox="0 0 ${WIDTH} 138" role="img" aria-label="${t('turns.title', turns.length)}">${out.join('')}</svg>`;
 }
 
@@ -62,6 +57,13 @@ function turnRow(data, turn, i, max) {
   </details>`;
 }
 
+/** 所有轮加起来，每种工具各调用了多少次。 */
+function toolCalls(turns) {
+  const calls = groupBy(turns.flatMap((turn) => turn.tools), 0, ([, n]) => n);
+  if (!calls.size) return '';
+  return `<p class="dim">${t('turns.tools', [...calls].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${esc(name)} ${n}`))}</p>`;
+}
+
 /** whole 是这个会话的总量，hasAgents 表示有子代理。 */
 function showTurns(box, data, { status, turns }, { whole, hasAgents }) {
   if (status !== 'ok') {
@@ -78,7 +80,7 @@ function showTurns(box, data, { status, turns }, { whole, hasAgents }) {
   // 日志可能被清理掉一部分，差得多时说明一下。正在进行的会话会比库里的新，不算差。
   const gap = whole - total(turns, sizeOf);
   const notes = [hasAgents && t('turns.agents'), gap > whole * 0.02 && t('turns.gap', tokens(gap))].filter(Boolean);
-  box.innerHTML = `<h3>${t('turns.title', turns.length)}</h3>${notes.map((text) => `<p class="dim">${text}</p>`).join('')}${turnChart(turns)}
+  box.innerHTML = `<h3>${t('turns.title', turns.length)}</h3>${notes.map((text) => `<p class="dim">${text}</p>`).join('')}${turnChart(turns)}${toolCalls(turns)}
     <div class="seg" role="group" aria-label="${t('turns.order')}">${button('time', true)}${button('size', false)}</div><div class="turns">${list('time')}</div>`;
 
   const svg = box.querySelector('svg');
@@ -127,20 +129,19 @@ export function openSession(dialog, view, k, loadTurns) {
   const agents = family.slice(1).sort((a, b) => bySession.get(b) - bySession.get(a));
 
   dialog.className = 'wide';
-  dialog.innerHTML = `<div class="top"><h2>${esc(data.title(k))}</h2><button class="act" data-close>${t('action.close')}</button></div>
-    <p>${t('session.meta', esc(data.name('tool', tool)), esc(data.name('project', project)), from === to ? from : t('date.between', from, to))}</p>
+  dialog.innerHTML = `<div class="top"><h2>${esc(data.title(k))}</h2><button class="act" data-close>${t('action.close')}</button>
+    <p>${toolIcon(data.tools[tool].id)}${t('session.meta', esc(data.name('tool', tool)), esc(data.name('project', project)), from === to ? from : t('date.between', from, to))}</p></div><div class="body">
     ${root < 0 ? '' : `<p>${t('session.parent')} <button class="link" data-open="${root}">${esc(data.title(root))}</button></p>`}
     <div class="big"><span class="num">${tokens(sum)}</span><span class="dim">${t('unit.tokens')}</span></div>
     <p class="dim">${t('session.summary', cost ? dollars(cost) : '', total(rows, (r) => r[COL.messages]))}</p>${listed < sum ? `<p class="dim">${t('session.whole')}</p>` : ''}
     ${shareBar(parts.map(([, value, color]) => [color, value]))}${pairs(parts.map(([name, value, color]) => [name, tokens(value), color]))}
     ${days.length > 1 ? `<h3>${t('session.daily')}</h3>${dailyChart(data, days, tool)}` : ''}
     <h3>${t('session.models')}</h3>${pairs(share([...groupBy(rows, COL.model, tokensOf)].map(([m, v]) => [data.name('model', m), v])), 'one')}
-    ${agents.length ? `<h3>${t('session.agentList', agents.length)}</h3><p class="dim">${t('session.agentNote')}</p>${agents.map((a) => `<button class="agent" data-open="${a}"><span>${esc(data.title(a))}</span><span class="num">${tokens(bySession.get(a))}</span></button>`).join('')}` : ''}
-    <section class="turnbox" aria-live="polite"><h3>${t('turns.heading')}</h3><p class="dim">${t('turns.loading')}</p></section>`;
+    ${agents.length ? `<h3>${t('session.agentList', agents.length)}</h3><p class="dim">${t('session.agentNote')}</p>${agents.map((a) => `<button class="agent" data-open="${a}"><span>${esc(data.title(a))}</span><span class="num">${tokens(bySession.get(a))}</span><i class="arrow"></i></button>`).join('')}` : ''}
+    <section class="turnbox" aria-live="polite"><h3>${t('turns.heading')}</h3><p class="dim">${t('turns.loading')}</p></section></div>`;
   // 序号只在这份数据里有效，所以跳转也用这份数据，不管期间有没有刷新。
   for (const button of dialog.querySelectorAll('[data-open]')) button.addEventListener('click', () => openSession(dialog, view, Number(button.dataset.open), loadTurns));
   if (!dialog.open) dialog.showModal();
-  dialog.scrollTop = 0;
   const box = dialog.querySelector('.turnbox');
   loadTurns(data.tools[tool].id, data.logs(k)).catch(() => ({ status: 'missing', turns: [] }))
     .then((result) => { if (box.isConnected) showTurns(box, data, result, { whole: sum, hasAgents: agents.length > 0 }); });

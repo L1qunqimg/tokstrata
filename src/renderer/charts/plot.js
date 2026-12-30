@@ -1,11 +1,15 @@
 import { t } from '../../shared/i18n/index.js';
 import { limitName } from '../../shared/tools.js';
-import { COL, valueOf } from '../data.js';
+import { COL, tokensOf, total, valueOf } from '../data.js';
+import { strata } from './strata.js';
 import { axisLabel, DAY, esc, hourRange, niceMax, two } from '../format.js';
 import { calendarDays, mondayFirst, rhythmGrid, streaks } from '../grids.js';
 import { hideTip, showTip, tipTable } from '../tooltip.js';
 
-const LEFT = 46;
+export const LEFT = 46;
+/** 柱子比这个还窄时，纹理会糊成噪点。 */
+const TEXTURE_FROM = 14;
+const TEXTURES = 4;
 const sum = (map) => [...map.values()].reduce((a, v) => a + v, 0);
 const add = (map, k, v) => map.set(k, (map.get(k) ?? 0) + v);
 
@@ -15,6 +19,31 @@ export function column(x, top, base, width, color, rounded) {
   if (h <= 0) return '';
   const r = rounded ? Math.min(4, width / 2, h) : 0;
   return `<path fill="${color}" d="M${x},${base}V${top + r}q0,${-r} ${r},${-r}H${x + width - r}q${r},0 ${r},${r}V${base}z"/>`;
+}
+
+/** 画不出图时，在中间写一句话。 */
+export const message = (text, width, height) => ({ body: `<text x="${width / 2}" y="${height / 2}" text-anchor="middle">${text}</text>`, tip: () => '', legend: [] });
+
+/** 按现在的口径没有东西可画时，说明原因；有的话返回 null。 */
+export function emptyText({ data, state }) {
+  const rows = data.rowsIn(state.from, state.to, state.filters);
+  if (total(rows, valueOf(state.metric))) return null;
+  return t(total(rows, tokensOf) ? 'empty.unpriced' : 'empty.range');
+}
+
+/** 只有“岩芯”风格显示纹理，由样式控制。前四种颜色各有一种，其余没有。 */
+export const texture = (shape, index) => (index >= 0 && index < TEXTURES ? shape.replace(/fill="[^"]+"/, `class="tex" fill="url(#tex${index + 1})"`) : '');
+
+/** 一根堆叠柱，segments 从下往上排：{ value, color, index }。太薄的段不留缝，不然顶上会碎成一排细线。 */
+export function stack(x, width, y, segments) {
+  let sum = 0;
+  return segments.map(({ value, color, index = -1 }, j) => {
+    const [bottom, top] = [y(sum), y(sum += value)];
+    const last = j === segments.length - 1;
+    const base = bottom - (j && width > 6 && bottom - top > 4 ? 2 : 0);
+    const shape = column(x, Math.min(base - (last ? 1 : 0), top), base, width, color, last);
+    return shape + (width >= TEXTURE_FROM ? texture(shape, index) : '');
+  }).join('');
 }
 
 function hourlyBins({ data, state }) {
@@ -48,33 +77,37 @@ function dailyBins({ data, state }, weekly) {
     const from = Math.max(state.from, first + i * size);
     const to = Math.min(state.to, first + i * size + size - 1);
     const date = data.date(first + i * size);
-    const title = size === 1 ? t('date.full', date) : t('date.between', t('date.long', data.date(from)), t('date.long', data.date(to)));
-    return { from, to, title, tick: i % every ? '' : t('date.short', date), parts: new Map() };
+    const title = size === 1 ? t('date.full', date) : t('date.span', t('date.long', data.date(from)), t('date.long', data.date(to)), to - from + 1);
+    return { from, to, title, partial: to - from + 1 < size, tick: i % every ? '' : t('date.short', date), parts: new Map() };
   });
   const value = valueOf(state.metric);
   for (const r of data.rowsIn(state.from, state.to, state.filters)) add(bins[Math.floor((r[0] - first) / size)].parts, data.series(state.by, r[COL[state.by]]), value(r));
   return { bins, unit: size * DAY, start: +data.date(first) };
 }
 
+/** 一条横条标出额度窗口从哪天到哪天。横轴是日期，所以不在这里画用掉的百分比，会被看成日期。 */
 function quotaLane(data, window, { x, right, base }) {
-  const { color } = window;
   const from = Math.max(LEFT, x(+data.wall(window.start)));
   const to = Math.min(right, x(+data.wall(window.end)));
   if (to <= from) return '';
   const atEnd = from > right * 0.6;
-  return `<rect x="${from}" y="18" width="${to - from}" height="${base - 18}" fill="${color}" opacity=".07"/>
-    <rect x="${from}" y="18" width="${to - from}" height="8" rx="4" fill="color-mix(in srgb, ${color} 28%, var(--bg))"/>
-    <rect x="${from}" y="18" width="${((to - from) * window.used) / 100}" height="8" rx="4" fill="${color}"/>
-    <text class="strong" x="${atEnd ? to : from}" y="10" text-anchor="${atEnd ? 'end' : 'start'}">${esc(t('quota.lane', limitName(window), window.used))}</text>`;
+  return `<g fill="${window.color}"><rect x="${from}" y="18" width="${to - from}" height="${base - 18}" opacity=".07"/><rect x="${from}" y="18" width="${to - from}" height="3" rx="1.5"/></g>
+    <text class="strong" x="${atEnd ? to : from}" y="10" text-anchor="${atEnd ? 'end' : 'start'}">${esc(t('quota.lane', limitName(window), 100 - window.used))}</text>`;
 }
 
 function trend(view, width, height) {
   const { data, state, format } = view;
   const { filters, metric } = state;
-  const single = state.from === state.to && state.by === 'tool' && filters.model === null && filters.project === null;
+  const nothing = emptyText(view);
+  if (nothing) return message(nothing, width, height);
+  const hourly = state.from === state.to && state.by === 'tool' && filters.model === null && filters.project === null ? hourlyBins(view) : null;
+  // 每天第一次刷新时，总量先到，小时数据晚一步，这时先画一根当天的柱子。
+  const single = hourly?.bins.some((bin) => sum(bin.parts) > 0);
   const limit = limitShown(view, single ? '5h' : '7d');
-  const { bins, unit, start } = single ? hourlyBins(view) : dailyBins(view, limit);
-  const top = 40;
+  const { bins, unit, start } = single ? hourly : dailyBins(view, limit);
+  const live = state.to === data.today && unit <= DAY;
+  // 顶上只在要画额度条时才留位置。
+  const top = live && limit ? 34 : 12;
   const base = height - 24;
   const step = (width - LEFT) / bins.length;
   const bar = Math.min(24, Math.max(2, step * 0.72));
@@ -88,26 +121,22 @@ function trend(view, width, height) {
     out.push(`<line class="grid" x1="${LEFT}" x2="${width}" y1="${y(max * f)}" y2="${y(max * f)}"/>
       <text class="num" x="${LEFT - 8}" y="${y(max * f) + 4}" text-anchor="end">${axisLabel(max * f, metric)}</text>`);
   }
-  out.push(`<line class="grid" x1="${LEFT}" x2="${width}" y1="${base}" y2="${base}"/>`);
+  out.push(`<line class="grid base" x1="${LEFT}" x2="${width}" y1="${base}" y2="${base}"/>`);
 
-  const live = state.to === data.today && unit <= DAY;
   if (live && limit) out.push(quotaLane(data, limit, { x, right: width, base }));
+  // 感应区垫在柱子下面，悬停时不会盖住柱子的颜色。柱子本身不接鼠标，见 styles.css。
+  bins.forEach((_, i) => out.push(`<rect class="hit" data-i="${i}" x="${LEFT + i * step}" y="${top - 8}" width="${step}" height="${base - top + 8}"/>`));
 
   bins.forEach((bin, i) => {
-    const keys = order.filter((k) => bin.parts.get(k) > 0);
-    let stacked = 0;
-    keys.forEach((k, j) => {
-      const bottom = y(stacked) - (j ? 2 : 0);
-      stacked += bin.parts.get(k);
-      const last = j === keys.length - 1;
-      out.push(column(LEFT + i * step + (step - bar) / 2, Math.min(bottom - (last ? 1 : 0), y(stacked)), bottom, bar, data.color(state.by, k), last));
-    });
+    const segments = order.filter((k) => bin.parts.get(k) > 0).map((k) => ({ value: bin.parts.get(k), color: data.color(state.by, k), index: k === -1 ? -1 : order.indexOf(k) }));
+    const drawn = stack(LEFT + i * step + (step - bar) / 2, bar, y, segments);
+    // 按周合并时，首尾不满 7 天的画淡一些，免得看成用量骤降。
+    out.push(bin.partial ? `<g opacity=".5">${drawn}</g>` : drawn);
     if (bin.tick) out.push(`<text class="num" x="${LEFT + (i + 0.5) * step}" y="${height - 6}" text-anchor="middle">${bin.tick}</text>`);
   });
   // 两次刷新之间这条线也要跟着走；过了零点还没刷新时停在今天末尾。
   const now = x(Math.min(+data.wall(Date.now()), +data.date(data.today + 1)));
-  if (live && bins.length > 1) out.push(`<line class="now" x1="${now}" x2="${now}" y1="18" y2="${base}"/>`);
-  bins.forEach((_, i) => out.push(`<rect class="hit" data-i="${i}" x="${LEFT + i * step}" y="${top - 8}" width="${step}" height="${base - top + 8}"/>`));
+  if (live && bins.length > 1) out.push(`<line class="now" x1="${now}" x2="${now}" y1="${top - 8}" y2="${base}"/>`);
 
   return {
     body: out.join(''),
@@ -120,26 +149,26 @@ function trend(view, width, height) {
   };
 }
 
-/** 深浅表示用量。只看某个工具时用它自己的颜色，和别处一致；看全部时用正文的墨色。 */
+/** 深浅表示用量。只看某个工具时用它自己的颜色，和别处一致；看全部时用 --heat。 */
 function shades(data, state) {
   const tool = state.filters.tool === null ? -1 : data.find('tool', state.filters.tool);
-  const hue = tool >= 0 && data.series('tool', tool) >= 0 ? data.color('tool', tool) : 'var(--ink)';
+  const hue = tool >= 0 && data.series('tool', tool) >= 0 ? data.color('tool', tool) : 'var(--heat)';
   return (f) => (f > 0 ? `color-mix(in srgb, ${hue} ${Math.round(12 + 78 * Math.sqrt(f))}%, var(--bg))` : 'var(--press)');
 }
 
-const scale = (shade) => `<span class="scale">${t('scale.less')}${[0, 0.1, 0.35, 0.65, 1].map((f) => `<i style="background:${shade(f)}"></i>`).join('')}${t('scale.more')}</span>`;
+const scale = (shade, zero = `style="background:${shade(0)}"`) => `<span class="scale">${t('scale.less')}<i ${zero}></i>${[0.1, 0.35, 0.65, 1].map((f) => `<i style="background:${shade(f)}"></i>`).join('')}${t('scale.more')}</span>`;
 
 function rhythm({ data, state, format }, width, height) {
   const { daily, length, rows } = rhythmGrid(data, state);
   const left = daily ? 78 : LEFT;
   const w = (width - left) / 24;
-  const h = Math.min(44, (height - 28) / rows.length);
+  const h = Math.min(40, (height - 28) / rows.length);
   const max = Math.max(1e-9, ...rows.flatMap((row) => row.hours));
   const shade = shades(data, state);
   const out = [];
   rows.forEach((row, r) => {
     out.push(`<text x="${left - 10}" y="${r * h + h / 2 + 4}" text-anchor="end">${row.label}</text>`);
-    row.hours.forEach((v, hour) => out.push(`<rect data-i="${r * 24 + hour}" x="${left + hour * w}" y="${r * h}" width="${w - 2}" height="${h - 2}" rx="3" fill="${shade(v / max)}"/>`));
+    row.hours.forEach((v, hour) => out.push(`<rect data-i="${r * 24 + hour}" x="${left + hour * w}" y="${r * h}" width="${w - 4}" height="${h - 4}" rx="4" ${v ? `fill="${shade(v / max)}"` : 'class="none"'}/>`));
   });
   for (let hour = 0; hour < 24; hour += 3) out.push(`<text class="num" x="${left + hour * w}" y="${rows.length * h + 18}">${two(hour)}:00</text>`);
   const partial = state.filters.model !== null || state.filters.project !== null;
@@ -151,7 +180,7 @@ function rhythm({ data, state, format }, width, height) {
       const name = daily ? t('chart.usage') : t('rhythm.sum', row.days, row.label);
       return row.hours[hour] ? tipTable(`${row.title} ${hourRange(hour)}`, [[shade(1), name, row.hours[hour]]], format) : '';
     },
-    note: `${scale(shade)}<span>${[daily ? t('rhythm.daily') : t('rhythm.weekly', length), partial ? t('rhythm.partial') : ''].join(' ').trim()}</span>`
+    note: `${scale(shade, 'class="none"')}<span>${[daily ? t('rhythm.daily') : t('rhythm.weekly', length), partial ? t('rhythm.partial') : ''].join(' ').trim()}</span>`
   };
 }
 
@@ -164,7 +193,8 @@ function calendar({ data, state, format }, width, height) {
   // 历史太长、一屏放不下时，只画到所选时间末尾为止的这些周。
   const weeks = Math.min(all, Math.max(1, Math.floor((width - LEFT) / CELL)));
   const skip = Math.min(all - weeks, Math.max(0, Math.floor((state.to + shift) / 7) - weeks + 1));
-  const size = Math.min(40, (width - LEFT) / weeks, (height - 30) / 7);
+  const size = Math.min(34, (width - LEFT) / weeks, (height - 30) / 7);
+  const gap = size > 16 ? 4 : 2;
   const shade = shades(data, state);
   const days = calendarDays(data, state);
   const max = Math.max(1e-9, ...days.values());
@@ -182,7 +212,7 @@ function calendar({ data, state, format }, width, height) {
       out.push(`<text x="${LEFT + week * size}" y="12">${t('date.month', date)}</text>`);
     }
     const look = inRange(i) ? `class="cell" fill="${shade((days.get(i) ?? 0) / max)}"` : 'class="cell out"';
-    out.push(`<rect ${look} data-i="${i}" x="${LEFT + week * size}" y="${22 + row * size}" width="${size - 3}" height="${size - 3}" rx="3"/>`);
+    out.push(`<rect ${look} data-i="${i}" x="${LEFT + week * size}" y="${22 + row * size}" width="${size - gap}" height="${size - gap}" rx="${gap}"/>`);
   }
   for (const row of [0, 2, 4, 6]) out.push(`<text x="${LEFT - 10}" y="${22 + row * size + size / 2 + 3}" text-anchor="end">${t('date.weekday', data.date(row - shift + 7))}</text>`);
   return {
@@ -197,9 +227,9 @@ function calendar({ data, state, format }, width, height) {
   };
 }
 
-const VIEWS = { trend, rhythm, calendar };
+const VIEWS = { trend, strata, rhythm, calendar };
 
-export function drawPlot(el, legend, view, setRange) {
+export function drawPlot(el, legend, view, setRange, settled = false) {
   const { clientWidth: width, clientHeight: height } = el;
   const chart = VIEWS[view.state.view](view, width, height);
   el.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${t(`chart.${view.state.view}`)}">${chart.body}</svg>`;
@@ -215,4 +245,6 @@ export function drawPlot(el, legend, view, setRange) {
   legend.innerHTML = chart.legend
     ? chart.legend.map(([color, name]) => `<span><i class="dot" style="--c:${color}"></i>${esc(name)}</span>`).join('')
     : chart.note;
+  // 图例有几行会影响图的高度。高度变了就再画一次，不然整张图会被等比缩小。
+  if (!settled && el.clientHeight !== height) drawPlot(el, legend, view, setRange, true);
 }

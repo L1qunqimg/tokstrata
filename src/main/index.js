@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, Notification, protocol, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, Notification, protocol, shell } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { resolveAsset } from '../core/assets.js';
 import { dataPaths, PROJECT_ROOT, resolveDataDir } from '../core/paths.js';
 import { dueAlerts } from '../core/quota/alerts.js';
 import { readAntigravityQuota } from '../core/quota/antigravity.js';
@@ -9,6 +10,7 @@ import { readClaudeQuota } from '../core/quota/claude.js';
 import { PolledQuota } from '../core/quota/polled.js';
 import { loadSettings, mergeSettings, saveSettings } from '../core/settings.js';
 import { resolveLanguage, setLanguage, t } from '../shared/i18n/index.js';
+import { SKINS } from '../shared/skins.js';
 import { limitName } from '../shared/tools.js';
 import { systemZone, wallTime } from '../shared/zone.js';
 import { startEngine } from './engine-client.js';
@@ -19,7 +21,8 @@ const ORIGIN = 'strata://app';
 const USAGE_PAGES = { claude: 'https://claude.ai/settings/usage', codex: 'https://chatgpt.com/codex/settings/usage' };
 /** 多久查一次额度，和窗口开没开着、扫日志的间隔都没关系。平时只读几个小文件，联网的来源另有自己的限制。 */
 const QUOTA_EVERY = 5 * 60_000;
-const TITLE_BAR = { light: { color: '#e8eef0', symbolColor: '#16232a' }, dark: { color: '#1a2125', symbolColor: '#edf2f3' } };
+/** 系统窗口按钮的底是透明的，下面是顶栏还是抽屉就露出什么颜色。 */
+const titleBar = () => ({ color: '#00000000', symbolColor: theme() === 'dark' ? '#edf2f3' : '#16232a', height: 47 });
 
 const installed = app.isPackaged ? app.getPath('userData') : undefined;
 const dataDir = resolveDataDir(installed);
@@ -123,7 +126,7 @@ function openEngine() {
 }
 
 function paintTitleBar() {
-  if (process.platform !== 'darwin') window?.setTitleBarOverlay({ ...TITLE_BAR[theme()], height: 47 });
+  if (process.platform !== 'darwin') window?.setTitleBarOverlay(titleBar());
 }
 
 function createWindow() {
@@ -131,9 +134,9 @@ function createWindow() {
     width: 1440, height: 900, minWidth: 980, minHeight: 640, show: false,
     title: 'TokStrata',
     icon: path.join(PROJECT_ROOT, 'assets', 'icon.ico'),
-    backgroundColor: theme() === 'dark' ? '#20282d' : '#f4f7f8',
+    backgroundColor: SKINS[settings.skin][theme()],
     titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: { ...TITLE_BAR[theme()], height: 47 } }),
+    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: titleBar() }),
     webPreferences: { preload: path.join(SOURCE, 'main', 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false }
   });
   window.removeMenu();
@@ -155,7 +158,8 @@ function createWindow() {
     window.hide();
   });
   window.on('closed', () => { window = null; });
-  window.loadURL(`${ORIGIN}/index.html`);
+  // 风格要在第一次画出来之前就知道，不然会闪一下默认的颜色。
+  window.loadURL(`${ORIGIN}/index.html?skin=${settings.skin}`);
 }
 
 function showWindow() {
@@ -176,15 +180,11 @@ function applyBackground() {
   }
 }
 
-/** 界面只能读到 src/renderer 和 src/shared 里的文件。 */
+/** 界面只能读到 src/renderer、src/shared 和工具图标。 */
 function handleProtocol() {
   protocol.handle('strata', (request) => {
-    const name = decodeURIComponent(new URL(request.url).pathname);
-    const shared = name.startsWith('/shared/');
-    const root = path.join(SOURCE, shared ? 'shared' : 'renderer');
-    const file = path.normalize(path.join(shared ? SOURCE : root, name));
-    if (!file.startsWith(root + path.sep)) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(file).href);
+    const file = resolveAsset(decodeURIComponent(new URL(request.url).pathname));
+    return file ? net.fetch(pathToFileURL(file).href) : new Response('Not found', { status: 404 });
   });
 }
 
@@ -232,6 +232,15 @@ function handleIpc() {
     await writeFile(filePath, String(text), 'utf8');
     return filePath;
   });
+  ipcMain.handle('save-image', async (_event, { name, bytes }) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(window, {
+      defaultPath: path.join(app.getPath('pictures'), path.basename(String(name))), filters: [{ name: 'PNG', extensions: ['png'] }]
+    });
+    if (canceled) return null;
+    await writeFile(filePath, Buffer.from(bytes));
+    return filePath;
+  });
+  ipcMain.handle('copy-image', (_event, bytes) => clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(bytes))));
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();

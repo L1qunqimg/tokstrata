@@ -44,7 +44,9 @@ Your coding tools already keep usage logs on your computer. TokStrata reads them
 | Which prompt was the expensive one? | Open a session. It shows tokens for every turn, with the prompt and the tools it called. |
 | Will I run out before my limit resets? | The strip under the timeline shows what is left. If you are using it too fast, it shows when you will run out. |
 | Is my subscription worth the money? | Enter your monthly fees in Settings to compare them with API prices. |
+| Which tool is taking over? | Strata smooths out daily jumps, so you can see each layer grow or shrink. |
 | When do I use these tools most? | Rhythm shows the hours of the week. Calendar shows each day, your streak and your peak. |
+| Something to show a friend? | Share card makes an image you can save or copy. It never includes project names or session titles, and cost is off by default. |
 
 <table>
 <tr>
@@ -59,6 +61,21 @@ Your coding tools already keep usage logs on your computer. TokStrata reads them
 It also exports CSV, keeps your history after a tool deletes its old logs, counts days in any time zone, and comes in English and Chinese.
 
 TokStrata is a full window for looking back over months of usage. If you want a small always-visible widget or sync between computers, try [Token Monitor](https://github.com/Javis603/token-monitor).
+
+### Styles
+
+Settings has three styles, each with a light and a dark version. **Slate** is the default. **Core** has a stone background and adds textures to the four main colors in the chart, so neighboring blocks are easier to tell apart. **Ink** is pure white or near black, with the strongest contrast.
+
+<table>
+<tr>
+<td colspan="2"><img src="docs/images/en/strata.png" alt="Strata chart: usage by tool over several months, stacked in layers"><br><sub>Strata</sub></td>
+<td rowspan="2" width="30%"><img src="docs/images/en/card.png" alt="Share card: total usage, strata, share by tool and a few numbers"><br><sub>Share card</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/en/style-core.png" alt="Main window in the Core style"><br><sub>Core, light</sub></td>
+<td><img src="docs/images/en/style-ink.png" alt="Main window in the Ink style"><br><sub>Ink, dark</sub></td>
+</tr>
+</table>
 
 ## Install
 

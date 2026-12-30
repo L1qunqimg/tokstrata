@@ -1,5 +1,5 @@
 import { t } from '../../shared/i18n/index.js';
-import { COL, costOf, total, tokensOf, valueOf } from '../data.js';
+import { COL, costOf, groupBy, total, tokensOf, valueOf } from '../data.js';
 import { DAY, dollars, percent, tokens } from '../format.js';
 import { payback } from '../plans.js';
 import { collectSessions } from './lists.js';
@@ -27,6 +27,16 @@ function monthForecast({ data, state, format }, current) {
   return `<br>${t('summary.forecast', format((current / elapsed) * (data.monthStart(1) - first)))}`;
 }
 
+/** 选的时间到今天为止时，单独说今天用了多少。今天还没过完，只在超过平时一整天时才说倍数。 */
+function todayLine({ data, state, format }, rows) {
+  if (state.to !== data.today || state.from === state.to) return '';
+  const byDay = groupBy(rows, COL.day, valueOf(state.metric));
+  const used = byDay.get(data.today) ?? 0;
+  byDay.delete(data.today);
+  const usual = byDay.size ? [...byDay.values()].reduce((a, b) => a + b, 0) / byDay.size : 0;
+  return `<p>${t('summary.today', format(used), usual && used / usual >= 1.05 ? (used / usual).toFixed(1) : '')}</p>`;
+}
+
 export function drawSummary(el, view) {
   const { data, state, status, format } = view;
   const rows = data.rowsIn(state.from, state.to, state.filters);
@@ -39,7 +49,7 @@ export function drawSummary(el, view) {
   const back = payback(data, state, status.settings.plans ?? {});
 
   el.innerHTML = `<div class="big"><span class="num">${format(current)}</span><span class="dim">${t(`unit.${state.metric}`)}</span></div>
-    <p>${t('summary.sentence', lead, comparison(view, current))}${monthForecast(view, current)}</p>
+    <p>${t('summary.sentence', lead, comparison(view, current))}${monthForecast(view, current)}</p>${todayLine(view, rows)}
     ${shareBar(parts.map(([, value, color]) => [color, value]))}
     ${pairs(parts.map(([name, value, color]) => [name, tokens(value), color]))}
     ${pairs([
@@ -50,5 +60,5 @@ export function drawSummary(el, view) {
       [t('fact.cache'), allTokens ? percent(parts[0][1] / allTokens) : '0%'],
       [t('fact.price'), dollars(allTokens ? (cost / allTokens) * 1e6 : 0)]
     ])}
-    ${back ? `<p class="back" title="${t('payback.note')}">${t('payback.sentence', dollars(back.fee), dollars(back.cost), back.times.toFixed(1))}</p>` : ''}`;
+    ${back ? `<p class="back" data-tip="${t('payback.note')}">${t('payback.sentence', dollars(back.fee), dollars(back.cost), back.times.toFixed(1))}</p>` : ''}`;
 }

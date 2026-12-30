@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LANGUAGES } from '../shared/i18n/index.js';
+import { SKINS } from '../shared/skins.js';
 import { isZone } from '../shared/zone.js';
 
 export const DEFAULTS = {
-  language: 'system', zone: 'system', theme: 'system', refreshMinutes: 5, background: false,
+  language: 'system', zone: 'system', theme: 'system', skin: 'slate', icons: true, refreshMinutes: 5, background: false,
   claudeQuota: false, antigravityQuota: true, alerts: true, modelRules: '', plans: {}
 };
 
@@ -16,6 +17,8 @@ const VALID = {
   language: (v) => v === 'system' || Object.hasOwn(LANGUAGES, v),
   zone: (v) => v === 'system' || isZone(v),
   theme: (v) => ['system', 'light', 'dark'].includes(v),
+  skin: (v) => Object.hasOwn(SKINS, v),
+  icons: (v) => typeof v === 'boolean',
   refreshMinutes: (v) => Number.isInteger(v) && v >= 1 && v <= 120,
   claudeQuota: (v) => typeof v === 'boolean',
   antigravityQuota: (v) => typeof v === 'boolean',

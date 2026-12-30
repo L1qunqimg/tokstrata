@@ -119,12 +119,13 @@ src/core/          采集、数据库、归并规则、额度
   turns/           会话逐轮明细，点开时现读日志
   quota/           额度查询和提醒
 src/main/          窗口、托盘、IPC、工作线程的客户端、preload
-src/shared/        时区换算、模型合并规则和界面文字，两边共用
+src/shared/        时区换算、模型合并规则、工具名字和图标、风格、界面文字，两边共用
 src/renderer/      界面
-  charts/          时间轴、走势、作息、日历
-  panels/          汇总、额度条、列表、会话详情、设置
+  charts/          时间轴、走势、地层、作息、日历
+  panels/          汇总、额度条、列表、会话详情、战报、设置
 scripts/           演示服务器、单次同步、导入旧缓存、生成图标和截图
 tests/             测试
-assets/            图标和文档截图
+assets/            程序图标
+docs/images/       文档截图；tools/ 里的工具图标界面也用
 data/              本机数据，不进仓库
 ```

@@ -104,7 +104,14 @@ export function sampleTurns(snapshot, tool, ids, language = 'zh-CN') {
   return { status: 'ok', turns: turns.map(({ weight, ...turn }) => turn) };
 }
 
-/** 和 preload 暴露的接口形状一致，界面代码不用区分环境。网址后面加 ?language=en&theme=light 可以指定显示方式。 */
+function download(name, blob) {
+  const url = URL.createObjectURL(blob);
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return name;
+}
+
+/** 和 preload 暴露的接口形状一致，界面代码不用区分环境。网址后面加 ?language=en&theme=light&skin=core 可以指定显示方式。 */
 export function sampleBridge() {
   const now = Date.now();
   const limit = (tool, kind, used, left, group = null) => {
@@ -113,7 +120,7 @@ export function sampleBridge() {
   };
   const query = new URLSearchParams(location.search);
   let settings = {
-    language: query.get('language') ?? 'system', zone: 'system', theme: query.get('theme') ?? 'system', refreshMinutes: 5, background: true,
+    language: query.get('language') ?? 'system', zone: 'system', theme: query.get('theme') ?? 'system', skin: query.get('skin') ?? 'slate', icons: query.get('icons') !== 'off', refreshMinutes: 5, background: true,
     claudeQuota: true, antigravityQuota: true, alerts: true, modelRules: '', plans: { claude: 100, codex: 20, antigravity: 20 }
   };
   const zone = () => (isZone(settings.zone) ? settings.zone : systemZone());
@@ -137,12 +144,9 @@ export function sampleBridge() {
     openDataFolder: async () => {},
     importData: async () => ({ days: 0, others: 0, caches: 0 }),
     settings: async (patch) => { settings = { ...settings, ...patch }; return status(); },
-    exportCsv: async (name, text) => {
-      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-      Object.assign(document.createElement('a'), { href: url, download: name }).click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return name;
-    },
+    exportCsv: async (name, text) => download(name, new Blob([text], { type: 'text/csv' })),
+    saveImage: async (name, bytes) => download(name, new Blob([bytes], { type: 'image/png' })),
+    copyImage: (bytes) => navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]),
     onChanged() {},
     onStatus() {}
   };

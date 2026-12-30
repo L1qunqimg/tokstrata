@@ -31,7 +31,7 @@
 - Cursor 本机没有完整用量，只有 tokscale 或 Token Monitor 同步的缓存（`cursor-cache.js` 每次刷新自动取新的）。同一目录里有登录信息，不要读。Cursor 的 Grok Build 不在那份缓存里，服务器也查不到，用量只在 `~/.grok/agent-host-daemon/daemon.log` 的 `Setting token details` 行，由 `grok-build.js` 转成 Cursor 缓存；这是调试日志，Cursor 更新后可能换格式，数字突然没了先查这里。
 - 更新一次价格在慢的网络上要一分钟，不要放在读用量前面等。没有价格时存下的费用是 0，拿到价格后要补。
 - 一个 Codex 会话可能续写成好几个日志文件，用 `sessionKey()` 归组，不要直接拿日志编号当会话。
-- 不是 tokscale 支持的工具我们都支持。每个时区用自己的 tokscale 配置目录，要先登录或同步的（Trae、Warp、Capy、Amp 等）缓存在用户自己的配置目录里，我们读不到，只有 Cursor 会自动带过来。升级 tokscale 后用 `tokscale clients --json` 看每个工具的读取位置，再更新 README 的支持列表。
+- 不是 tokscale 支持的工具我们都支持。每个时区用自己的 tokscale 配置目录，要先登录或同步的（Trae、Warp、Capy、Amp 等）缓存在用户自己的配置目录里，我们读不到，只有 Cursor 会自动带过来。升级 tokscale 后用 `tokscale clients --json` 看每个工具的读取位置，再更新 README 的支持列表和 `src/shared/tools.js` 里的名字。
 - 在新的 tokscale 配置目录里，第一条命令必须是 `config set timezone`。其他任何命令（包括 `config get`）都会让它固定成系统时区，之后改不了。
 - 界面里的 Date 都是“墙上时间”，只能用 `getUTC*` 读，不要用 `getHours()` 这类跟着电脑时区走的方法。真实时刻先用 `Data.wall()` 换算。
 - 界面文字写在 `src/shared/i18n/`，中英文两份都要加；代码里写死中文会过不了测试。
@@ -41,17 +41,21 @@
 - 不要用 `fs.cpSync`，它在 Windows 上遇到中文路径会报 EIO，用 `src/core/files.js`。
 - Claude 的每行日志都带 `cwd`，会随执行的命令变化。判断聊天属于哪个文件夹用 `folderOf` 的规则，不要取最后一个。
 - 会话标题、路径都来自外部日志，拼进 HTML 前必须过 `esc()`。
-- 工具的颜色是固定的；模型和项目用另一组颜色，按当前时间段的前四名分配。两组不要混用。
+- 颜色分两组，不要混用。工具：四个有固定颜色，其余的里面用得最多的三个领 `--t1` 到 `--t3`，再多的算“其他”。模型和项目：`--s1` 到 `--s4`，按当前时间段的前四名分配。改颜色要重新验证色弱时相邻两色能不能分清，对比度由 `tests/looks.test.js` 检查，所以颜色要写成具体色值。
+- 三种风格只改 `styles.css` 开头的变量，不改布局。窗口底色在 `src/shared/skins.js` 还有一份。改界面后三种风格、深浅两套都要看一遍。
+- 战报图是单独的 SVG，读不到页面样式，颜色在 `card.js` 里换成实际的值，写进去的文字都要过 `esc()`，有一处不合法整张图就打不开。图上不能出现项目名、会话标题和提问。小时数据没有模型和项目，筛了它们时不能用。
+- 在 SVG 里，柱子和文字不接鼠标（样式里关掉了），提示和点击靠 `.hit`。
 - 界面里的序号每次刷新都会变，要长期保存的状态用 `Data.key()` 的值。
 - Electron 脚本里不能在顶层 `await app.whenReady()`，会和入口加载互相等死，用 `.then()`。
 - 打包后外部程序要从 `app.asar.unpacked` 启动，路径用 `paths.js` 的 `unpacked()`，不要自己拼。
 - 免安装版的 `unpackDirName` 必须是 `true`，否则第二次启动会删掉正在运行那份的文件。改了打包配置要实际连开两次验证。
 - Electron 的 `Notification` 要留着引用，不然被回收后点击没反应。
+- 窗口右上角约 138×47 像素是系统的窗口按钮，永远盖在网页上面，`npm run demo` 里看不出来。放到顶部的东西（包括抽屉）要让开它，并设 `-webkit-app-region: no-drag`，否则会点到系统按钮或变成拖动窗口。
 - 窗口看不见时 `requestAnimationFrame` 不触发，界面不会重画。用脚本检查界面时先让窗口可见。
 
 ## 文档
 - `README.md` 是英文，`README.zh-CN.md` 是中文，改一份就要同步改另一份。
-- README 的工具图标在 `docs/images/tools/`，图形 96 像素、圆角、四周留 8 像素透明边，浅色深色背景都要看得清。加图标时把来源写进 `THIRD_PARTY_NOTICES.md`。
+- 工具图标在 `docs/images/tools/`，README 和界面共用，界面里的网址是 `icons/<文件名>.png`。图形 96 像素、圆角、四周留 8 像素透明边，浅色深色背景都要看得清。加图标时把来源写进 `THIRD_PARTY_NOTICES.md`，文件名和工具编号不同的话补到 `src/shared/tools.js`。
 - 每个版本的变化写进 `CHANGELOG.md`，发布说明从那里取。
 
 ## 隐私

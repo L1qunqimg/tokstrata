@@ -1,6 +1,27 @@
 import { t } from '../shared/i18n/index.js';
 import { COL, groupBy, tokensOf, valueOf } from './data.js';
 
+const HALF = 3;
+
+/**
+ * 地层图的数据：每一层每天取前后共 7 天的平均，去掉一天一天的跳动，看得出谁在变厚、谁在变薄。
+ * 选区外的日子也用来算，两头不够 7 天就按实际天数平均。今天还没过完，不算进来，不然右端每天早上都会往下掉。没有用量的层不返回。
+ */
+export function strataSeries(data, state) {
+  const [first, last] = [Math.max(0, state.from - HALF), Math.min(data.today - 1, state.to + HALF)];
+  const rows = data.rowsIn(first, last, state.filters);
+  return data.seriesOrder(state.by).map((key) => {
+    const own = groupBy(rows.filter((r) => data.series(state.by, r[COL[state.by]]) === key), COL.day, valueOf(state.metric));
+    const values = Array.from({ length: state.to - state.from + 1 }, (_, i) => {
+      const [a, b] = [Math.max(first, state.from + i - HALF), Math.min(last, state.from + i + HALF)];
+      let sum = 0;
+      for (let day = a; day <= b; day++) sum += own.get(day) ?? 0;
+      return sum / (b - a + 1);
+    });
+    return { key, values };
+  }).filter(({ values }) => values.some((v) => v > 0));
+}
+
 export const mondayFirst = (d) => (d.getUTCDay() + 6) % 7;
 
 /**

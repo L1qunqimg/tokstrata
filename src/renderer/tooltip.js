@@ -17,6 +17,9 @@ export function showTip(event, html) {
   tip.style.top = `${Math.min(event.clientY + 14, innerHeight - h - 8)}px`;
 }
 
+/** 写在 data-tip 里的几行说明，有好几行时第一行加粗。 */
+export const textTip = (el) => (el ? el.dataset.tip.split('\n').map((line, i, all) => (i || all.length === 1 ? `<p>${esc(line)}</p>` : `<div><b>${esc(line)}</b></div>`)).join('') : '');
+
 /** parts: [颜色, 名称, 数值]；note 是标题下面的一行说明。 */
 export function tipTable(title, parts, format, note = '') {
   const rows = parts.map(([color, name, value]) => `<div><i class="dot" style="--c:${color}"></i>${esc(name)}<span class="num">${format(value)}</span></div>`);

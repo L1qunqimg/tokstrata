@@ -22,17 +22,16 @@ export function tokens(n) {
 export const dollars = (c) => `$${c >= 1000 ? Math.round(c).toLocaleString('en-US') : c.toFixed(2)}`;
 
 export function axisLabel(value, metric) {
-  if (metric === 'cost') return `$${(+value.toFixed(2)).toLocaleString('en-US')}`;
-  if (value >= 1e9) return `${+(value / 1e9).toFixed(1)}B`;
-  if (value >= 1e6) return `${+(value / 1e6).toFixed(1)}M`;
+  if (metric === 'cost') return value < 1 ? `$${+value.toPrecision(3)}` : `$${(+value.toFixed(2)).toLocaleString('en-US')}`;
+  for (const [unit, suffix] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'K']]) if (value >= unit) return `${+(value / unit).toFixed(2)}${suffix}`;
   return tokens(value);
 }
 
-/** 坐标轴上限取整到 1、2、3、4、5、6、8、10 的倍数。 */
+/** 坐标轴上限取整。档位要够密，最高的柱子才不会只占半张图；分成四格后每格也得是整齐的数。 */
 export function niceMax(value) {
   if (!(value > 0)) return 1;
   const unit = 10 ** Math.floor(Math.log10(value));
-  return [1, 2, 3, 4, 5, 6, 8, 10].map((k) => k * unit).find((k) => k >= value * 0.999);
+  return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].map((k) => k * unit).find((k) => k >= value * 0.999);
 }
 
 export function duration(ms) {
