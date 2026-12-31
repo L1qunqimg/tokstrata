@@ -147,8 +147,10 @@ export function mergeHours({ live, gone }, now, target) {
   const change = (hour) => (is.get(hour)?.tokens ?? 0) - (was.get(hour)?.tokens ?? 0);
   /** 那个小时变化的那部分的单价。算出来不合理时（比如刚改过价格）用 row 的平均价。 */
   const price = (hour, row) => {
-    const changed = ((is.get(hour)?.cost ?? 0) - (was.get(hour)?.cost ?? 0)) / change(hour);
-    return changed >= 0 && changed < Infinity ? changed : row.cost / row.tokens || 0;
+    const delta = change(hour);
+    const changed = delta ? ((is.get(hour)?.cost ?? 0) - (was.get(hour)?.cost ?? 0)) / delta : NaN;
+    const unit = row.tokens > 0 ? row.cost / row.tokens : 0;
+    return Number.isFinite(changed) && changed >= 0 ? changed : (Number.isFinite(unit) && unit >= 0 ? unit : 0);
   };
   let gap = target.tokens - [...kept.values()].reduce((n, row) => n + row.tokens, 0);
   const add = (hour, tokens, each) => {

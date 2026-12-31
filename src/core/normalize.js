@@ -36,14 +36,14 @@ function decode(value) {
 export function projectOf(raw, home = os.homedir()) {
   if (!raw) return { key: '', path: '' };
   let value = String(raw);
-  if (value.startsWith('file://')) value = decode(value.slice(7)).replace(/^\/(?=[a-zA-Z]:)/, '');
-  value = value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/\/\.claude\/worktrees\/.*$/, '');
+  if (value.startsWith('file://')) value = decode(value.slice(7).replace(/^localhost(?=\/)/i, '')).replace(/^\/(?=[a-zA-Z]:)/, '');
+  value = value.replace(/\\/g, '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '').replace(/\/\.claude\/worktrees\/.*$/, '');
   if (!value) return { key: '', path: '' };
   const windows = /^[a-zA-Z]:/.test(value);
   if (windows) value = value[0].toUpperCase() + value.slice(1);
   const fold = (s) => (windows ? s.toLowerCase() : s);
   if (isScratch(value)) return { key: '~scratch', path: '' };
-  if (fold(value) === fold(home.replace(/\\/g, '/'))) return { key: '~home', path: value };
+  if (fold(value) === fold(home.replace(/\\/g, '/').replace(/\/+$/, ''))) return { key: '~home', path: value };
   return { key: fold(value), path: value };
 }
 

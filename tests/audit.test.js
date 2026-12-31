@@ -6,18 +6,24 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { resolveAsset } from '../src/core/assets.js';
 import { GrokBuild } from '../src/core/grok-build.js';
+import { mergeHours } from '../src/core/history.js';
+import { importData } from '../src/core/import.js';
+import { projectOf } from '../src/core/normalize.js';
 import { openZone } from '../src/core/open.js';
 import { readTranscript } from '../src/core/sources/claude.js';
 import { Store } from '../src/core/store.js';
+import { antigravityTurns } from '../src/core/turns/antigravity.js';
 import { claudeTurns } from '../src/core/turns/claude.js';
 import { codexTurns } from '../src/core/turns/codex.js';
 import { Timeline } from '../src/core/turns/timeline.js';
 import { cell } from '../src/renderer/csv.js';
-import { COL, Data } from '../src/renderer/data.js';
+import { Data } from '../src/renderer/data.js';
 import { rhythmGrid, strataSeries } from '../src/renderer/grids.js';
+import { cardSvg } from '../src/renderer/panels/card.js';
 import { payback } from '../src/renderer/plans.js';
 import { quotaPanel } from '../src/renderer/panels/quota.js';
 import { presetRange, stepRange } from '../src/renderer/range.js';
+import { setLanguage, t } from '../src/shared/i18n/index.js';
 import { offsetLabel, wallTime } from '../src/shared/zone.js';
 import { FakeLogs, program } from './helpers/fake-logs.js';
 
@@ -339,8 +345,6 @@ describe('渲染、导出与时间边界', () => {
       projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }], sessions: [],
       rows: [[28, 0, 0, 0, -1, 100, 0, 0, 0, 10, 1]], hours: []
     });
-    const r = [28, 0, 0, 0, -1, 100, 0, 0, 0, 10, 1];
-    leap.rows[0] = r;
     const back = payback(leap, { from: 0, to: 28, filters: none }, { claude: 29 });
     assert.equal(back.fee.toFixed(6), '29.000000');
     // 跨年翻页 2026-12 -> 2027-01
@@ -367,5 +371,74 @@ describe('渲染、导出与时间边界', () => {
     });
     const back = payback(unsorted, { from: 0, to: 29, filters: none }, { claude: 30 });
     assert.equal(back.fee.toFixed(6), '30.000000');
+  });
+});
+
+describe('二轮重审边界加固', () => {
+  it('Windows 上 importData 拒绝盘符大小写不同的同一目录', { skip: process.platform !== 'win32' }, () => {
+    const dir = tempDir();
+    try {
+      mkdirSync(path.join(dir, 'zones'), { recursive: true });
+      const flipped = dir.replace(/^([A-Za-z]):/, (_, drive) => `${drive === drive.toUpperCase() ? drive.toLowerCase() : drive.toUpperCase()}:`);
+      assert.throws(() => importData(flipped, dir, 'Asia/Shanghai'), { code: 'import-same' });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it('mergeHours 对 0 token 非 0 费用不会产生 NaN 或 Infinity', () => {
+    const a = mergeHours({ live: [{ hour: 9, tokens: 0, cost: 5 }], gone: [] }, [], { tokens: 10, cost: 1 });
+    const b = mergeHours({ live: [], gone: [{ hour: 9, tokens: 0, cost: 5 }] }, [], { tokens: 0, cost: 0 });
+    for (const row of [...a.live, ...a.gone, ...b.live, ...b.gone]) {
+      assert.ok(Number.isFinite(row.tokens) && row.tokens >= 0);
+      assert.ok(Number.isFinite(row.cost) && row.cost >= 0);
+    }
+  });
+
+  it('projectOf 正确归并 Windows 长路径前缀、file://localhost/ URI、中文编码与带斜杠的 home', () => {
+    assert.equal(projectOf('\\\\?\\D:\\项目').key, 'd:/项目');
+    assert.equal(projectOf('file://localhost/D:/%E9%A1%B9%E7%9B%AE').key, 'd:/项目');
+    assert.equal(projectOf('C:\\Users\\示例用户', 'C:\\Users\\示例用户\\').key, '~home');
+  });
+
+  it('antigravityTurns 容忍非数组 tool_calls 与空元素', () => {
+    const home = tempDir();
+    const id = '11111111-1111-4111-8111-111111111111';
+    try {
+      const dir = path.join(home, '.gemini', 'antigravity-ide', 'brain', id, '.system_generated', 'logs');
+      mkdirSync(dir, { recursive: true });
+      const ts = new Date(Date.UTC(2026, 11, 20, 8)).toISOString();
+      writeFileSync(path.join(dir, 'transcript.jsonl'), [
+        { type: 'USER_INPUT', created_at: ts, content: '测试' },
+        { type: 'PLANNER_RESPONSE', created_at: ts, input_tokens: 1, output_tokens: 2, tool_calls: 'invalid' },
+        { type: 'PLANNER_RESPONSE', created_at: ts, input_tokens: 3, output_tokens: 4, tool_calls: [null, { name: 'read_file' }] }
+      ].map((r) => JSON.stringify(r)).join('\n'), 'utf8');
+      const turns = antigravityTurns(id, { home });
+      assert.equal(turns.length, 1);
+      assert.deepEqual([turns[0].input, turns[0].output, [...turns[0].tools]], [4, 6, [['read_file', 1]]]);
+    } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+
+  it('turns.nth 与 turns.detail 在时间为空时不留下多余逗号', () => {
+    for (const [lang, nth, badPrefix] of [['zh-CN', '第 1 轮', /^[，,]/], ['en', 'Turn 1', /^[，,]/]]) {
+      setLanguage(lang);
+      assert.equal(t('turns.nth', 1, ''), nth);
+      assert.doesNotMatch(t('turns.detail', '', 2, t('turns.short'), 'opus'), badPrefix);
+    }
+    setLanguage('zh-CN');
+  });
+
+  it('cardSvg 不会把未知工具名里的字面 var(--bg) 当成颜色变量替换', () => {
+    const weird = new Data({
+      base: '2026-12-20', now: Date.UTC(2026, 11, 20, 12), zone: 'UTC',
+      tools: [{ id: 'var(--bg)', name: 'var(--bg)' }], models: [{ name: 'm', forms: ['m'] }],
+      projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }], sessions: [],
+      rows: [[0, 0, 0, 0, -1, 100, 0, 0, 0, 1, 1]], hours: []
+    });
+    for (const layout of ['standard', 'annual']) {
+      const svg = cardSvg(
+        { data: weird, state: { from: 0, to: 0, filters: none }, status: { settings: { plans: {} } } },
+        { layout, withCost: false, icons: {}, logo: '', colorOf: (name) => (name === '--bg' ? '#123456' : '#654321') }
+      );
+      assert.match(svg, /<text[^>]*>var\(--bg\)<\/text>/, layout);
+    }
   });
 });

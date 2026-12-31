@@ -24,7 +24,7 @@ export function antigravityTurns(id, { home = os.homedir() } = {}) {
     if (row.input_tokens !== undefined || row.output_tokens !== undefined) {
       timeline.reply(at, { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens }, row.model);
     }
-    for (const call of row.tool_calls ?? []) timeline.tool(call.name);
+    if (Array.isArray(row.tool_calls)) for (const call of row.tool_calls) if (call?.name) timeline.tool(call.name);
   }
   return timeline.turns;
 }

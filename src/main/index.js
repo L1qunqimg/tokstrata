@@ -98,7 +98,10 @@ function notifyLimits() {
   }
 }
 
-const safeName = (name) => path.basename(String(name)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+const safeName = (name, fallback) => {
+  const cleaned = path.basename(String(name ?? '')).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
+  return !cleaned || cleaned === '.' || cleaned === '..' ? fallback : cleaned;
+};
 
 async function refresh(options) {
   ensureEngine();
@@ -221,7 +224,8 @@ function handleIpc() {
     saveSettings(settingsFile, settings);
     setLanguage(language());
     if (settings.theme !== before.theme) nativeTheme.themeSource = settings.theme;
-    if (settings.claudeQuota !== before.claudeQuota || settings.antigravityQuota !== before.antigravityQuota) refreshQuotas();
+    if (settings.skin !== before.skin || settings.theme !== before.theme) window?.setBackgroundColor(SKINS[settings.skin][theme()]);
+    if (settings.claudeQuota !== before.claudeQuota || settings.antigravityQuota !== before.antigravityQuota) refreshQuotas().catch(() => {});
     applyBackground();
     if (settings.modelRules !== before.modelRules) push('changed');
     if (zone() !== engine.zone) {
@@ -233,7 +237,7 @@ function handleIpc() {
   });
   ipcMain.handle('export', async (_event, { name, text }) => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      defaultPath: path.join(app.getPath('documents'), safeName(name)), filters: [{ name: 'CSV', extensions: ['csv'] }]
+      defaultPath: path.join(app.getPath('documents'), safeName(name, 'tokstrata.csv')), filters: [{ name: 'CSV', extensions: ['csv'] }]
     });
     if (canceled) return null;
     await writeFile(filePath, String(text), 'utf8');
@@ -241,7 +245,7 @@ function handleIpc() {
   });
   ipcMain.handle('save-image', async (_event, { name, bytes }) => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, {
-      defaultPath: path.join(app.getPath('pictures'), safeName(name)), filters: [{ name: 'PNG', extensions: ['png'] }]
+      defaultPath: path.join(app.getPath('pictures'), safeName(name, 'tokstrata.png')), filters: [{ name: 'PNG', extensions: ['png'] }]
     });
     if (canceled) return null;
     await writeFile(filePath, Buffer.from(bytes));
@@ -269,7 +273,7 @@ else {
     // 窗口看不见时不扫日志，那是重活，恢复窗口时 focus 事件会补上；额度一直按自己的间隔查，提醒才能准时。
     setInterval(() => {
       if (!busy && visible() && Date.now() - lastRefresh >= settings.refreshMinutes * 60_000) refresh();
-      if (Date.now() - lastQuota >= QUOTA_EVERY) refreshQuotas();
+      if (Date.now() - lastQuota >= QUOTA_EVERY) refreshQuotas().catch(() => {});
     }, 30_000);
   });
 }

@@ -6,6 +6,7 @@ import { dataPaths, zoneFolder } from './paths.js';
 import { Store } from './store.js';
 
 const refuse = (code) => Object.assign(new Error(code), { code });
+const sameDir = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 /** tokscale 配置目录里要带走的用量缓存。旁边还有登录信息，不能整个目录复制。 */
 const CACHES = ['antigravity-cache', 'cursor-cache'];
 
@@ -38,7 +39,7 @@ export function importData(from, dataDir, zone) {
     if (!CACHES.some((name) => existsSync(path.join(from, name)))) throw refuse('import-invalid');
     return { days: 0, others: 0, caches: importCaches(from, dataDir) };
   }
-  if (existsSync(dataDir) && realpathSync(source) === realpathSync(dataDir)) throw refuse('import-same');
+  if (existsSync(dataDir) && sameDir(realpathSync(source), realpathSync(dataDir))) throw refuse('import-same');
   const { zones } = dataPaths(dataDir);
   const result = { days: 0, others: 0, caches: 0 };
   for (const name of readdirSync(dataPaths(source).zones)) {
