@@ -17,6 +17,17 @@ const clipText = (value, max = 20) => {
   const s = String(value ?? '');
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
+const visualLen = (s) => [...String(s ?? '')].reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1.8 : 1), 0);
+const clipVisual = (value, maxLen) => {
+  const chars = [...String(value ?? '')];
+  let len = 0;
+  for (let i = 0; i < chars.length; i++) {
+    len += /[\u3000-\u9fff\uff00-\uffef]/.test(chars[i]) ? 1.8 : 1;
+    if (len > maxLen) return `${chars.slice(0, Math.max(0, i - 1)).join('')}…`;
+  }
+  return chars.join('');
+};
+const resolveVars = (svg, colorOf) => svg.replace(/((?:fill|stroke)=")var\((--[\w-]+)\)(")/g, (_, pre, name, post) => `${pre}${colorOf(name)}${post}`);
 
 /** 选中时间里各个钟点的用量：[钟点, 工具, token]。小时数据没有模型和项目，筛了它们就返回空，免得把全部用量当成筛选后的。 */
 function hourly(data, { from, to, filters }) {
@@ -142,7 +153,7 @@ export function annualFacts(data, state, plans, withCost) {
   for (const m of activeMonths) wins.set(m.leaderId, (wins.get(m.leaderId) ?? 0) + 1);
   const [topLead] = [...wins].sort((a, b) => b[1] - a[1]);
   let evolutionText = '';
-  if (eras.length === 1) evolutionText = t('card.evolveSingle', toolName(eras[0].id), activeMonths.length);
+  if (eras.length === 1) evolutionText = t('card.evolveSingle', toolName(eras[0].id), activeMonths.length, months.length);
   else if (eras.length > 1 && eras.length <= 3) evolutionText = eras.map((e) => t('card.evolveSpan', monthLabel(e.from), monthLabel(e.to), toolName(e.id))).join(t('card.evolveJoin'));
   else if (eras.length > 3 && topLead) evolutionText = t('card.evolveMany', toolName(topLead[0]), topLead[1], activeMonths.length, wins.size);
   const cost = withCost ? total(rows, costOf) : 0;
@@ -196,7 +207,7 @@ function annualChart(data, state, facts, text) {
   const [x0, x1, top, base] = [M, W - M, 676, 868];
   const chartW = x1 - x0;
   const monthLabel = (entry) => (facts.crossYear ? t('date.yearMonth', entry.date) : t('date.month', entry.date));
-  const grids = [0.33, 0.66].map((f) => `<line x1="${x0}" x2="${x1}" y1="${(base - f * (base - top)).toFixed(1)}" y2="${(base - f * (base - top)).toFixed(1)}" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 6"/>`).join('')
+  const grids = [0.5, 1].map((f) => `<line x1="${x0}" x2="${x1}" y1="${(base - f * (base - top)).toFixed(1)}" y2="${(base - f * (base - top)).toFixed(1)}" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 6"/>`).join('')
     + `<line x1="${x0}" x2="${x1}" y1="${base}" y2="${base}" stroke="var(--line)" stroke-width="2"/>`;
 
   if (facts.months.length >= 2 && facts.monthlyLayers.length) {
@@ -206,15 +217,16 @@ function annualChart(data, state, facts, text) {
     const x = (i) => x0 + i * step;
     const y = (v) => base - (v / max) * (base - top);
     const drawn = bands(facts.monthlyLayers, x, y).map((d, j) => `<path fill="${data.color('tool', facts.monthlyLayers[j].key)}" d="${d}"/>`).join('');
-    const every = Math.max(1, Math.ceil(n / 12));
+    const every = Math.max(1, Math.ceil(n / (facts.crossYear ? 8 : 12)));
     const ticks = facts.months.map((m, i) => {
-      if (i !== 0 && i !== n - 1 && i % every !== 0) return '';
-      const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
+      const left = n - 1 - i;
+      if (left && (i % every !== 0 || left < every)) return '';
+      const anchor = i === 0 ? 'start' : !left ? 'end' : 'middle';
       return text(x(i), 902, 21, esc(monthLabel(m)), { font: NUMBER, fill: '--ink-2', anchor });
     }).join('');
     const peakIdx = facts.peakMonth ? facts.months.indexOf(facts.peakMonth) : -1;
     const peakMark = peakIdx >= 0 ? `<line x1="${x(peakIdx)}" x2="${x(peakIdx)}" y1="${y(facts.peakMonth.total)}" y2="${base}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".45"/>
-      <circle cx="${x(peakIdx)}" cy="${y(facts.peakMonth.total)}" r="7.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/>` : '';
+      <circle cx="${x(peakIdx)}" cy="${y(facts.peakMonth.total)}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/>` : '';
     const rightNote = facts.peakMonth ? text(x1, 638, 24, esc(t('card.peakMonth', monthLabel(facts.peakMonth), tokens(facts.peakMonth.total))), { fill: '--ink-2', anchor: 'end' }) : '';
     return `${text(x0, 638, 28, esc(t('card.monthlyTitle')), { weight: 600 })}${rightNote}
       ${grids}<clipPath id="annual-clip"><rect x="${x0}" y="${top - 10}" width="${chartW}" height="${base - top + 12}"/></clipPath>
@@ -250,7 +262,9 @@ function annualChart(data, state, facts, text) {
 function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf }) {
   const facts = annualFacts(data, state, status.settings.plans ?? {}, withCost);
   const [from, to] = [data.date(state.from), data.date(state.to)];
-  const period = state.from === state.to ? t('date.yearLong', from) : t('date.between', t('date.yearLong', from), t('date.yearLong', to));
+  const period = state.from === state.to
+    ? t('date.yearLong', from)
+    : facts.crossYear ? t('date.between', t('date.yearLong', from), t('date.yearLong', to)) : t('date.between', t('date.long', from), t('date.long', to));
   const text = (x, y, size, body, { font = TEXT, fill = '--ink', anchor = 'start', weight = 400, spacing = '' } = {}) =>
     `<text x="${x}" y="${y}" font-family="${font}" font-size="${size}" font-weight="${weight}" fill="var(${fill})" text-anchor="${anchor}"${spacing ? ` letter-spacing="${spacing}"` : ''}>${body}</text>`;
 
@@ -262,7 +276,8 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
     const x = cursor;
     cursor += segW;
     const gap = i < facts.seriesParts.length - 1 && segW > 4 ? 2 : 0;
-    return `<rect x="${x.toFixed(1)}" y="406" width="${Math.max(1, segW - gap).toFixed(1)}" height="12" rx="3" fill="${color}"/>`;
+    const w = Math.min(M + barW - x, Math.max(1, segW - gap));
+    return `<rect x="${x.toFixed(1)}" y="406" width="${Math.max(0, w).toFixed(1)}" height="12" rx="3" fill="${color}"/>`;
   }).join('');
 
   // 四格关键里程碑
@@ -281,7 +296,7 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
     : [
         [t('card.activeDays'), t('fact.days', facts.activeDays), t('card.activeRate', percent(facts.activeDays / facts.spanDays), facts.spanDays)],
         [t('card.streak'), t('fact.days', facts.streak.best), streakSub],
-        [t('card.peak'), facts.peakDay ? tokens(facts.peakDay.value) : '0', facts.peakDay ? t('date.long', data.date(facts.peakDay.day)) : ''],
+        [t('card.peak'), facts.peakDay ? tokens(facts.peakDay.value) : '0', facts.peakDay ? t(facts.crossYear ? 'date.yearLong' : 'date.long', data.date(facts.peakDay.day)) : ''],
         fourthCol
       ];
   const colW = barW / 4;
@@ -295,14 +310,16 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
   const leadShare = facts.tools[0]?.share || 1;
   const trackX = 436;
   const trackW = 326;
+  const rowPitch = facts.tools.length <= 2 ? 68 : 56;
+  const startY = facts.tools.length <= 2 ? 1038 : 1020;
   const toolRows = facts.tools.map(({ id, color, tokens: amount, share }, i) => {
-    const y = 1020 + i * 56;
+    const y = startY + i * rowPitch;
     const fillW = Math.max(12, (trackW * share) / leadShare);
     const mark = icons[id]
       ? `<image href="${icons[id]}" x="${M}" y="${y - 31}" width="42" height="42"/>`
       : `<rect x="${M + 8}" y="${y - 22}" width="24" height="24" rx="6" fill="${color}"/>`;
     return `${mark}${text(M + 56, y, 30, esc(clipText(toolName(id), 18)))}
-      <rect x="${trackX}" y="${y - 16}" width="${trackW}" height="12" rx="6" fill="var(--track)"/>
+      <rect x="${trackX}" y="${y - 16}" width="${trackW}" height="12" rx="6" fill="var(--line)" opacity=".45"/>
       <rect x="${trackX}" y="${y - 16}" width="${fillW.toFixed(1)}" height="12" rx="6" fill="${color}"/>
       ${text(892, y, 26, esc(tokens(amount)), { font: NUMBER, fill: '--ink-2', anchor: 'end' })}
       ${text(W - M, y, 30, esc(percent(share)), { font: NUMBER, anchor: 'end', weight: 600 })}`;
@@ -312,15 +329,18 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
   const ribbonCount = facts.months.length;
   const ribbonW = ribbonCount > 0 ? barW / ribbonCount : barW;
   const ribbon = facts.months.map((m, i) => {
+    const x = M + i * ribbonW;
     const gap = ribbonCount > 1 && i < ribbonCount - 1 ? 3 : 0;
+    const w = Math.min(M + barW - x, Math.max(2, ribbonW - gap));
     const fill = m.leaderColor ?? 'var(--line)';
-    return `<rect x="${(M + i * ribbonW).toFixed(1)}" y="1272" width="${Math.max(2, ribbonW - gap).toFixed(1)}" height="12" rx="3" fill="${fill}"${m.leaderColor ? '' : ' opacity=".55"'}/>`;
+    return `<rect x="${x.toFixed(1)}" y="1272" width="${Math.max(0, w).toFixed(1)}" height="12" rx="3" fill="${fill}"${m.leaderColor ? '' : ' opacity=".55"'}/>`;
   }).join('');
-  const evolveSize = facts.evolution.text.length > 50 ? 21 : facts.evolution.text.length > 36 ? 23 : 26;
+  const evolveLen = visualLen(facts.evolution.text);
+  const evolveSize = evolveLen <= 68 ? 25 : evolveLen <= 82 ? 22 : evolveLen <= 96 ? 19 : 17.5;
   const evolveBlock = facts.evolution.text
     ? `<line x1="${M}" x2="${W - M}" y1="1222" y2="1222" stroke="var(--line)" stroke-width="1.5"/>
        ${text(M, 1256, 23, esc(t('card.evolveTitle')), { fill: '--ink-2', weight: 600 })}
-       ${ribbon}${text(M, 1322, evolveSize, esc(clipText(facts.evolution.text, 68)), { fill: '--ink' })}`
+       ${ribbon}${text(M, 1322, evolveSize, esc(clipVisual(facts.evolution.text, 106)), { fill: '--ink' })}`
     : '';
 
   // 底部栏（根据 withCost 切换隐私/费用视图）
@@ -340,7 +360,7 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
       ${text(W - M, 1398, 22, esc(facts.yearLabel), { font: NUMBER, fill: '--ink-2', anchor: 'end' })}`;
   }
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${AH}" viewBox="0 0 ${W} ${AH}"><rect width="${W}" height="${AH}" fill="var(--bg)"/>
+  return resolveVars(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${AH}" viewBox="0 0 ${W} ${AH}"><rect width="${W}" height="${AH}" fill="var(--bg)"/>
     <svg x="${M}" y="62" width="44" height="44" viewBox="30 28 196 200">${logo}</svg>
     ${text(M + 58, 96, 34, 'TokStrata', { font: NUMBER, weight: 600 })}
     ${text(W - M, 94, 24, esc(period), { fill: '--ink-2', anchor: 'end' })}
@@ -357,7 +377,7 @@ function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf 
     ${toolRows}
     ${evolveBlock}
     <line x1="${M}" x2="${W - M}" y1="1348" y2="1348" stroke="var(--line)" stroke-width="2"/>
-    ${footer}</svg>`.replace(/var\((--[\w-]+)\)/g, (_, name) => colorOf(name));
+    ${footer}</svg>`, colorOf);
 }
 
 /** 拼成一张独立的 SVG。单独成图后读不到页面的样式，所以颜色先换成实际的值，图标由调用的地方转成内嵌数据传进来。 */
@@ -379,11 +399,11 @@ export function cardSvg(view, { withCost = false, layout = 'standard', icons, lo
     const x = M + (i * (W - M * 2)) / Math.max(3, facts.length);
     return text(x, 1262, 46, esc(value), { font: NUMBER }) + text(x, 1300, 24, esc(name), { fill: '--ink-2' });
   });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="var(--bg)"/>
+  return resolveVars(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="var(--bg)"/>
     <svg x="${M}" y="66" width="44" height="44" viewBox="30 28 196 200">${logo}</svg>${text(M + 58, 102, 36, 'TokStrata', { font: NUMBER, weight: 600 })}${text(W - M, 100, 28, esc(period), { fill: '--ink-2', anchor: 'end' })}
     ${text(M - 8, 318, 200, `${esc(tokens(sum))}<tspan dx="20" font-family="${TEXT}" font-size="36" fill="var(--ink-2)">${esc(t('unit.tokens'))}</tspan>`, { font: NUMBER })}${text(M, 384, 32, esc(t('card.lead', days, sessions)), { fill: '--ink-2' })}
     <g stroke="var(--bg)" stroke-width="3" stroke-linejoin="round">${picture(data, state)}</g>
-    ${rows.join('')}<path d="M${M} 1200H${W - M}" stroke="var(--line)" stroke-width="2"/>${columns.join('')}</svg>`.replace(/var\((--[\w-]+)\)/g, (_, name) => colorOf(name));
+    ${rows.join('')}<path d="M${M} 1200H${W - M}" stroke="var(--line)" stroke-width="2"/>${columns.join('')}</svg>`, colorOf);
 }
 
 const readAsUrl = (blob) => new Promise((resolve, reject) => {
