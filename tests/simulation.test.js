@@ -20,14 +20,18 @@ const stamp = (now) => ({ day: new Date(now).toISOString().slice(0, 10), hour: n
  * 只有两种情况允许少算，记在 slack 里：删除和新增撞在同一次刷新里，最多少算其中较小的；
  * 已经过完的时间里冒出从没见过的用量，分不清是不是清理掉的又回来了。旧日志回来的同时又有新用量时，新的那部分思考 token 也可能少算，
  * 因为小时数据里没有思考；那天有日志消失过的也一样。其余情况一个 token 都不能差。
+ * anonymous 里的工具没有会话编号，认不出是谁回来了：那天有日志消失过以后，新用量会先当成它回来了，可以少算，但一样不能多算。
+ * 只有一种情况不保证：消失和新增撞在同一次刷新里，消失的那部分记在哪个小时分不准，紧接着又在一小时内回来。mixed 记着哪些天撞过。
  */
-async function simulate(seed, steps) {
+async function simulate(seed, steps, anonymous = []) {
   const next = random(seed);
   const pick = (list) => list[next(list.length)];
   const logs = new FakeLogs();
+  logs.anonymous = anonymous;
   const app = program(logs, { now: Date.UTC(2026, 9, 1, 8) });
   const [seen, slack, thought, trash, parked] = [new Map(), new Map(), new Map(), new Map(), new Map()];
   const bump = (map, key, n) => map.set(key, (map.get(key) ?? 0) + n);
+  const mixed = new Set();
   const history = [];
   let name = 0;
   let last = new Map();
@@ -48,8 +52,8 @@ async function simulate(seed, steps) {
     },
     delete() { const id = pick([...logs.sessions.keys()]); if (!id) return ''; drop(id); return id; },
     fork() { const id = pick([...logs.sessions.keys()]); if (!id) return ''; const n = next(2) ? Infinity : 1 + next(3); logs.fork(id, `s${name++}`, n); return `${id} -> s${name - 1} (${n})`; },
-    // 从回收站或备份里恢复。当前这个小时里的用量，换了会话名字回来时认不出来，不在保证范围内。
-    restore() { const id = pick([...trash].filter(([, s]) => s.replies.every(over)).map(([key]) => key)); if (!id) return ''; logs.sessions.set(id, trash.get(id)); trash.delete(id); return id; },
+    // 从回收站或备份里恢复。当前这个小时里的用量，换了会话名字回来时认不出来，不在保证范围内；本来就没有编号的要能认出来。
+    restore() { const id = pick([...trash].filter(([, s]) => s.replies.every((r) => over(r) || (anonymous.includes(s.client) && !mixed.has(`${r.day}/${s.tool}`)))).map(([key]) => key)); if (!id) return ''; logs.sessions.set(id, trash.get(id)); trash.delete(id); return id; },
     order() { if (parked.size) return 'skip'; logs.reverse = !logs.reverse; return String(logs.reverse); },
     wipe() { const tool = pick(TOOLS); live(tool).forEach(drop); return tool; },
     // 某个工具的日志整个读不到了，过一阵又回来。
@@ -71,10 +75,10 @@ async function simulate(seed, steps) {
   const observe = ({ gained, removed, thinking, back } = { gained: new Map(), removed: new Map(), thinking: new Map(), back: new Set() }) => {
     const now = new Map([...logs.replies()].map((r) => [r.id, r]));
     const size = (r) => r.input + r.output + r.thinking;
-    for (const [id, r] of now) { const key = `${r.day}/${r.tool}`; if (!last.has(id)) bump(gained, key, size(r)); if (!seen.has(id)) { seen.set(id, r); bump(thought, key, r.thinking); if (over(r)) { bump(slack, key, size(r)); back.add(key); } else if (r.thinking) bump(app.store.toolDays().get(key)?.gone ? slack : thinking, key, r.thinking); } else if (!last.has(id)) back.add(key); }
+    for (const [id, r] of now) { const key = `${r.day}/${r.tool}`; if (!last.has(id)) bump(gained, key, size(r)); if (!seen.has(id)) { seen.set(id, r); bump(thought, key, r.thinking); if (over(r)) { bump(slack, key, size(r)); back.add(key); } else if (anonymous.includes(r.client) && app.store.toolDays().get(key)?.gone) bump(slack, key, size(r)); else if (r.thinking) bump(app.store.toolDays().get(key)?.gone ? slack : thinking, key, r.thinking); } else if (!last.has(id)) back.add(key); }
     for (const key of back) bump(slack, key, thinking.get(key) ?? 0);
     for (const [id, r] of last) if (!now.has(id)) bump(removed, `${r.day}/${r.tool}`, size(r));
-    for (const [key, n] of removed) if (gained.has(key)) bump(slack, key, Math.min(n, gained.get(key)));
+    for (const [key, n] of removed) if (gained.has(key)) { bump(slack, key, Math.min(n, gained.get(key))); mixed.add(key); }
     last = now;
     return { gained, removed, thinking, back };
   };
@@ -160,4 +164,5 @@ const rounds = Number(process.env.ROUNDS) || 100;
 const imports = Number(process.env.IMPORTS) || Math.ceil(rounds / 10);
 const start = only ?? (Number(process.env.FROM) || 1);
 it('随机模拟：不丢、不重复、小时对得上、日志没变就不再查', async () => { for (let seed = start; seed < (only ?? start + rounds - 1) + 1; seed++) await simulate(seed, 20); });
+it('随机模拟：有的工具没有会话编号时，可以少算，不能重复算', async () => { for (let seed = start; seed < (only ?? start + Math.ceil(rounds / 4) - 1) + 1; seed++) await simulate(seed, 20, ['codex']); });
 it('随机导入：每天每个工具是更全的那份，之后怎么刷新都不变', async () => { for (let seed = start; seed < start + (only ? 1 : imports); seed++) await simulateImport(seed); });

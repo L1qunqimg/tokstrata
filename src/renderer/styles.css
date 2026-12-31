@@ -270,7 +270,8 @@ dialog h3 { margin: 22px 0 6px; }
 .plans span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plans input { width: 72px; text-align: right; }
 .field + .dim { padding-top: 12px; border-top: 1px solid var(--line); }
-.card .seg { width: fit-content; margin-bottom: 12px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.card [hidden] { display: none; }
 .preview { display: block; width: 100%; max-height: calc(100vh - 296px); object-fit: contain; margin-bottom: 14px; outline: 1px solid var(--line); }
 .buttons { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
 

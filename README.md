@@ -46,7 +46,7 @@ Your coding tools already keep usage logs on your computer. TokStrata reads them
 | Is my subscription worth the money? | Enter your monthly fees in Settings to compare them with API prices. |
 | Which tool is taking over? | Strata smooths out daily jumps, so you can see each layer grow or shrink. |
 | When do I use these tools most? | Rhythm shows the hours of the week. Calendar shows each day, your streak and your peak. |
-| Something to show a friend? | Share card makes an image you can save or copy. It never includes project names or session titles, and cost is off by default. |
+| Something to show a friend? | Share card makes an image you can save or copy, for the range you selected or as a year in review. It never includes project names or session titles, and cost is off by default. |
 
 <table>
 <tr>

@@ -13,10 +13,6 @@ const [BAND_TOP, BAND_BASE] = [450, 850];
 const TEXT = "'Segoe UI Variable Text','Segoe UI','Microsoft YaHei UI','PingFang SC',system-ui,sans-serif";
 const NUMBER = `Bahnschrift,'DIN Alternate',${TEXT}`;
 
-const clipText = (value, max = 20) => {
-  const s = String(value ?? '');
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
-};
 const visualLen = (s) => [...String(s ?? '')].reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1.8 : 1), 0);
 const clipVisual = (value, maxLen) => {
   const chars = [...String(value ?? '')];
@@ -26,6 +22,12 @@ const clipVisual = (value, maxLen) => {
     if (len > maxLen) return `${chars.slice(0, Math.max(0, i - 1)).join('')}…`;
   }
   return chars.join('');
+};
+/** 名字放不下时先缩小字号，还放不下再截断。返回 [字号, 名字]。 */
+const fit = (name, width, size) => {
+  const room = (s) => width / (s * 0.56);
+  const own = Math.max(20, Math.min(size, Math.floor((size * room(size)) / visualLen(name))));
+  return [own, clipVisual(name, room(own))];
 };
 const resolveVars = (svg, colorOf) => svg.replace(/((?:fill|stroke)=")var\((--[\w-]+)\)(")/g, (_, pre, name, post) => `${pre}${colorOf(name)}${post}`);
 
@@ -74,104 +76,91 @@ function bestStreakRange(daysMap, from, to) {
   return { best, from: bestFrom, to: bestTo };
 }
 
-/** 生成从 start 到 end 之间连续的月份列表，跨年时自动带上年份。 */
-function monthTimeline(data, rows, from, to) {
-  const [start, end] = [data.date(from), data.date(to)];
-  const months = [];
-  const byKey = new Map();
-  let [year, month] = [start.getUTCFullYear(), start.getUTCMonth()];
-  const [endYear, endMonth] = [end.getUTCFullYear(), end.getUTCMonth()];
-  while (year < endYear || (year === endYear && month <= endMonth)) {
-    const key = `${year}-${two(month + 1)}`;
-    const date = new Date(Date.UTC(year, month, 1));
-    const entry = { year, month, key, date, total: 0, byTool: new Map(), bySeries: new Map(), leader: -1, leaderId: null, leaderColor: null };
-    months.push(entry);
-    byKey.set(key, entry);
-    month++;
-    if (month > 11) { month = 0; year++; }
-  }
+/** 能出年度总结的年份：按现在的筛选有用量的那些年。一点都没有时给今年。 */
+export function annualYears(data, { filters }) {
+  const years = new Set(data.rowsIn(0, data.today, filters).filter((r) => tokensOf(r) > 0).map((r) => data.date(r[COL.day]).getUTCFullYear()));
+  return years.size ? [...years].sort((a, b) => a - b) : [data.date(data.today).getUTCFullYear()];
+}
+
+/** 先看哪一年：选的时间结束在哪年就看哪年。一月里今年才刚开头，有去年的就先给去年的。 */
+export function annualYear(data, state) {
+  const years = annualYears(data, state);
+  const now = data.date(data.today);
+  const ended = data.date(state.to).getUTCFullYear();
+  const wanted = ended === now.getUTCFullYear() && now.getUTCMonth() === 0 ? ended - 1 : ended;
+  return years.findLast((year) => year <= wanted) ?? years[0];
+}
+
+/** 那一年里有记录的部分。年度总结写着“年度”，所以不管界面上选的是哪段时间，都用整年的。 */
+function yearRange(data, year) {
+  return { from: Math.max(0, data.indexOf(Date.UTC(year, 0, 1))), to: Math.min(data.today, data.indexOf(Date.UTC(year, 11, 31))) };
+}
+
+/** 前 limit 名单独列，剩下的合成一行“其他”。正好多出一个时直接写它的名字，反正都占一行。 */
+function leading(rows, dim, limit) {
+  const ranked = [...groupBy(rows, COL[dim], tokensOf)].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const sum = ranked.reduce((n, [, v]) => n + v, 0);
+  const own = ranked.slice(0, ranked.length > limit + 1 ? limit : limit + 1);
+  const rest = ranked.slice(own.length).reduce((n, [, v]) => n + v, 0);
+  const list = [...own, ...(rest ? [[-1, rest]] : [])].map(([k, v]) => ({ k, tokens: v, share: v / sum }));
+  return { list, count: ranked.length };
+}
+
+/** 同一年里从 from 到 to 的每个月，以及各层在那个月的用量。 */
+function monthly(data, rows, { from, to }, layerOf) {
+  const start = data.date(from);
+  const first = start.getUTCMonth();
+  const months = Array.from({ length: data.date(to).getUTCMonth() - first + 1 }, (_, i) => ({ date: new Date(Date.UTC(start.getUTCFullYear(), first + i, 1)), total: 0, layers: new Map() }));
   for (const r of rows) {
-    const d = data.date(r[COL.day]);
-    const entry = byKey.get(`${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}`);
-    if (!entry) continue;
-    const v = tokensOf(r);
-    if (!(v > 0)) continue;
-    const tool = r[COL.tool];
-    const series = data.series('tool', tool);
-    entry.total += v;
-    entry.byTool.set(tool, (entry.byTool.get(tool) ?? 0) + v);
-    entry.bySeries.set(series, (entry.bySeries.get(series) ?? 0) + v);
-  }
-  for (const entry of months) {
-    const [top] = [...entry.byTool].sort((a, b) => b[1] - a[1]);
-    if (top) {
-      entry.leader = top[0];
-      entry.leaderId = data.tools[top[0]].id;
-      entry.leaderColor = data.color('tool', top[0]);
-    }
+    const month = months[data.date(r[COL.day]).getUTCMonth() - first];
+    const [key, v] = [layerOf(r[COL.tool]), tokensOf(r)];
+    month.total += v;
+    month.layers.set(key, (month.layers.get(key) ?? 0) + v);
   }
   return months;
 }
 
-/** 年度总结版式的数据：同样只统计总量、月度趋势与工具，绝不含项目名、会话标题或提问。 */
+/** 年度总结上的数字，state 的起止要在同一年里。有工具名和模型名，没有项目名、会话标题和提问。 */
 export function annualFacts(data, state, plans, withCost) {
   const own = { ...state, metric: 'tokens', by: 'tool' };
   const rows = data.rowsIn(state.from, state.to, state.filters);
   const sum = total(rows, tokensOf);
-  const messages = total(rows, (r) => r[COL.messages]);
-  const cacheRead = total(rows, (r) => r[COL.cacheRead]);
-  const cacheShare = sum ? cacheRead / sum : 0;
-  const spanDays = state.to - state.from + 1;
   const daysMap = calendarDays(data, own);
   const activeDays = [...daysMap.values()].filter((v) => v > 0).length;
-  const dailyAvg = activeDays ? sum / activeDays : 0;
-  const streak = bestStreakRange(daysMap, state.from, state.to);
-  const [peakEntry] = [...daysMap].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const [peakDay] = [...daysMap].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const hourRows = hourly(data, state);
-  const hourSum = hourRows.reduce((n, [, , v]) => n + v, 0);
   const [busiest] = [...groupBy(hourRows, 0, ([, , v]) => v)].sort((a, b) => b[1] - a[1]);
-  const ranked = [...groupBy(rows, COL.tool, tokensOf)].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const tools = ranked.slice(0, 4).map(([k, v]) => ({ id: data.tools[k].id, color: data.color('tool', k), tokens: v, share: sum ? v / sum : 0 }));
-  const seriesParts = data.seriesOrder('tool')
-    .map((k) => ({ key: k, color: data.color('tool', k), value: rows.filter((r) => data.series('tool', r[COL.tool]) === k).reduce((n, r) => n + tokensOf(r), 0) }))
-    .filter(({ value }) => value > 0);
-  const months = monthTimeline(data, rows, state.from, state.to);
-  const crossYear = months[0].year !== months.at(-1).year;
-  const monthLabel = (entry) => (crossYear ? t('date.yearMonth', entry.date) : t('date.month', entry.date));
-  const monthlyLayers = data.seriesOrder('tool')
-    .map((key) => ({ key, values: months.map((m) => m.bySeries.get(key) ?? 0) }))
-    .filter(({ values }) => values.some((v) => v > 0));
-  const peakMonth = months.reduce((best, m) => (m.total > (best?.total ?? 0) ? m : best), null);
-  const activeMonths = months.filter((m) => m.leader >= 0);
-  const eras = [];
-  for (const m of activeMonths) {
-    const prev = eras.at(-1);
-    if (prev && prev.id === m.leaderId) { prev.to = m; prev.count++; }
-    else eras.push({ id: m.leaderId, color: m.leaderColor, from: m, to: m, count: 1 });
+
+  // 图和比例条的分层跟下面的工具列表一样，每种颜色才都能找到名字。
+  const tools = leading(rows, 'tool', 3);
+  for (const row of tools.list) row.color = data.color('tool', row.k);
+  const layerOf = (tool) => (tools.list.some(({ k }) => k === tool) ? tool : -1);
+  const order = data.seriesOrder('tool');
+  const place = ({ k }) => (order.includes(k) ? order.indexOf(k) : order.length);
+  const layers = [...tools.list].sort((a, b) => place(a) - place(b));
+  // 模型的横条按工具分段，和界面上的列表一样，看得出是在哪里用的。
+  const models = leading(rows, 'model', 6);
+  const named = new Set(models.list.map(({ k }) => k));
+  for (const row of models.list) {
+    const used = groupBy(rows.filter((r) => (row.k < 0 ? !named.has(r[COL.model]) : r[COL.model] === row.k)).map((r) => [layerOf(r[COL.tool]), tokensOf(r)]), 0, ([, v]) => v);
+    row.parts = layers.filter(({ k }) => used.get(k) > 0).map(({ k, color }) => [color, used.get(k) / row.tokens]);
   }
-  const wins = new Map();
-  for (const m of activeMonths) wins.set(m.leaderId, (wins.get(m.leaderId) ?? 0) + 1);
-  const [topLead] = [...wins].sort((a, b) => b[1] - a[1]);
-  let evolutionText = '';
-  if (eras.length === 1) evolutionText = t('card.evolveSingle', toolName(eras[0].id), activeMonths.length, months.length);
-  else if (eras.length > 1 && eras.length <= 3) evolutionText = eras.map((e) => t('card.evolveSpan', monthLabel(e.from), monthLabel(e.to), toolName(e.id))).join(t('card.evolveJoin'));
-  else if (eras.length > 3 && topLead) evolutionText = t('card.evolveMany', toolName(topLead[0]), topLead[1], activeMonths.length, wins.size);
-  const cost = withCost ? total(rows, costOf) : 0;
-  const back = withCost ? payback(data, state, plans) : null;
-  const [fromYear, toYear] = [data.date(state.from).getUTCFullYear(), data.date(state.to).getUTCFullYear()];
+  const months = monthly(data, rows, state, layerOf);
+  const cost = withCost ? total(rows, costOf) : null;
   return {
-    sum, messages, cacheShare, spanDays, activeDays, dailyAvg,
-    yearLabel: fromYear === toYear ? String(fromYear) : `${fromYear}–${toYear}`,
+    sum, activeDays, tools, models, layers, layerOf, months, cost,
+    year: data.date(state.from).getUTCFullYear(),
+    messages: total(rows, (r) => r[COL.messages]),
+    cacheShare: sum ? total(rows, (r) => r[COL.cacheRead]) / sum : 0,
+    spanDays: state.to - state.from + 1,
+    dailyAvg: activeDays ? sum / activeDays : 0,
     sessions: collectSessions(data, own).length,
-    streak,
-    peakDay: peakEntry ? { day: peakEntry[0], value: peakEntry[1] } : null,
-    busiestHour: busiest ? { hour: busiest[0], share: hourSum ? busiest[1] / hourSum : 0 } : null,
-    tools, totalTools: ranked.length, seriesParts,
-    months, crossYear, monthlyLayers, peakMonth,
-    evolution: { eras, text: evolutionText },
-    cost: withCost ? cost : null,
-    perMillion: withCost && sum ? (cost / sum) * 1e6 : null,
-    back
+    streak: bestStreakRange(daysMap, state.from, state.to),
+    peakDay: peakDay ? { day: peakDay[0], value: peakDay[1] } : null,
+    peakMonth: months.reduce((best, m) => (m.total > (best?.total ?? 0) ? m : best), null),
+    busiestHour: busiest ? { hour: busiest[0], share: busiest[1] / hourRows.reduce((n, [, , v]) => n + v, 0) } : null,
+    perMillion: withCost && sum ? (cost / sum) * 1e6 : 0,
+    back: withCost ? payback(data, state, plans) : null
   };
 }
 
@@ -202,188 +191,143 @@ function picture(data, state) {
   }).join('');
 }
 
-/** 年度总结中的月度地层图（单月或单日时自动退化为日/小时柱图）。 */
-function annualChart(data, state, facts, text) {
+/** 年度总结中间的图：每个月叠成地层；只有一个月或一天的数据时，改画每天或每小时的柱子，details 决定写不写是哪天最高。 */
+function annualChart(data, state, facts, text, details) {
   const [x0, x1, top, base] = [M, W - M, 676, 868];
   const chartW = x1 - x0;
-  const monthLabel = (entry) => (facts.crossYear ? t('date.yearMonth', entry.date) : t('date.month', entry.date));
-  const grids = [0.5, 1].map((f) => `<line x1="${x0}" x2="${x1}" y1="${(base - f * (base - top)).toFixed(1)}" y2="${(base - f * (base - top)).toFixed(1)}" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 6"/>`).join('')
+  const heading = (title, note) => `${text(x0, 638, 28, esc(title), { weight: 600 })}${note ? text(x1, 638, 24, esc(note), { fill: '--ink-2', anchor: 'end' }) : ''}`;
+  const grids = [0.5, 1].map((f) => base - f * (base - top)).map((y) => `<line x1="${x0}" x2="${x1}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="6 6"/>`).join('')
     + `<line x1="${x0}" x2="${x1}" y1="${base}" y2="${base}" stroke="var(--line)" stroke-width="2"/>`;
 
-  if (facts.months.length >= 2 && facts.monthlyLayers.length) {
-    const n = facts.months.length;
-    const step = chartW / (n - 1);
-    const max = Math.max(1, ...facts.months.map((m) => m.total));
-    const x = (i) => x0 + i * step;
-    const y = (v) => base - (v / max) * (base - top);
-    const drawn = bands(facts.monthlyLayers, x, y).map((d, j) => `<path fill="${data.color('tool', facts.monthlyLayers[j].key)}" d="${d}"/>`).join('');
-    const every = Math.max(1, Math.ceil(n / (facts.crossYear ? 8 : 12)));
-    const ticks = facts.months.map((m, i) => {
-      const left = n - 1 - i;
-      if (left && (i % every !== 0 || left < every)) return '';
-      const anchor = i === 0 ? 'start' : !left ? 'end' : 'middle';
-      return text(x(i), 902, 21, esc(monthLabel(m)), { font: NUMBER, fill: '--ink-2', anchor });
-    }).join('');
-    const peakIdx = facts.peakMonth ? facts.months.indexOf(facts.peakMonth) : -1;
-    const peakMark = peakIdx >= 0 ? `<line x1="${x(peakIdx)}" x2="${x(peakIdx)}" y1="${y(facts.peakMonth.total)}" y2="${base}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".45"/>
-      <circle cx="${x(peakIdx)}" cy="${y(facts.peakMonth.total)}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/>` : '';
-    const rightNote = facts.peakMonth ? text(x1, 638, 24, esc(t('card.peakMonth', monthLabel(facts.peakMonth), tokens(facts.peakMonth.total))), { fill: '--ink-2', anchor: 'end' }) : '';
-    return `${text(x0, 638, 28, esc(t('card.monthlyTitle')), { weight: 600 })}${rightNote}
+  if (facts.months.length > 1 && facts.layers.length) {
+    const last = facts.months.length - 1;
+    const x = (i) => x0 + (i * chartW) / last;
+    const y = (v) => base - (v / facts.peakMonth.total) * (base - top);
+    const drawn = bands(facts.layers.map(({ k }) => ({ values: facts.months.map(({ layers }) => layers.get(k) ?? 0) })), x, y).map((d, i) => `<path fill="${facts.layers[i].color}" d="${d}"/>`).join('');
+    const ticks = facts.months.map(({ date }, i) => text(x(i), 902, 21, esc(t('date.month', date)), { font: NUMBER, fill: '--ink-2', anchor: i ? (i < last ? 'middle' : 'end') : 'start' })).join('');
+    const peak = x(facts.months.indexOf(facts.peakMonth));
+    return `${heading(t('card.monthlyTitle'), t('card.peakMonth', t('date.month', facts.peakMonth.date), tokens(facts.peakMonth.total)))}
       ${grids}<clipPath id="annual-clip"><rect x="${x0}" y="${top - 10}" width="${chartW}" height="${base - top + 12}"/></clipPath>
-      <g clip-path="url(#annual-clip)" stroke="var(--bg)" stroke-width="2.5" stroke-linejoin="round">${drawn}</g>${peakMark}${ticks}`;
+      <g clip-path="url(#annual-clip)" stroke="var(--bg)" stroke-width="2.5" stroke-linejoin="round">${drawn}</g>
+      <line x1="${peak}" x2="${peak}" y1="${top}" y2="${base}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" opacity=".45"/>
+      <circle cx="${peak}" cy="${top}" r="6.5" fill="var(--ink)" stroke="var(--bg)" stroke-width="3"/>${ticks}`;
   }
 
-  // 单月或单日：回退为柱状分布
   const n = state.to - state.from + 1;
   const hours = n === 1 ? hourly(data, state) : [];
   const cells = hours.length ? hours : data.rowsIn(state.from, state.to, state.filters).map((r) => [r[COL.day] - state.from, r[COL.tool], tokensOf(r)]);
   const bins = Array.from({ length: hours.length ? 24 : n }, () => new Map());
-  for (const [i, tool, v] of cells) bins[i].set(data.series('tool', tool), (bins[i].get(data.series('tool', tool)) ?? 0) + v);
+  for (const [i, tool, v] of cells) bins[i].set(facts.layerOf(tool), (bins[i].get(facts.layerOf(tool)) ?? 0) + v);
   const max = Math.max(1, ...bins.map((bin) => [...bin.values()].reduce((a, b) => a + b, 0)));
   const y = (v) => base - (v / max) * (base - top);
   const step = chartW / bins.length;
-  const barW = Math.min(48, Math.max(6, step * 0.72));
+  const barW = Math.min(48, step * 0.72);
   const bars = bins.map((bin, i) => {
     let sum = 0;
-    return data.seriesOrder('tool').filter((k) => bin.has(k)).map((k) => {
+    return facts.layers.filter(({ k }) => bin.has(k)).map(({ k, color }) => {
       const [bottom, roof] = [y(sum), y(sum += bin.get(k))];
-      return `<rect x="${x0 + i * step + (step - barW) / 2}" y="${roof}" width="${barW}" height="${Math.max(1, bottom - roof)}" fill="${data.color('tool', k)}"/>`;
+      return `<rect x="${x0 + i * step + (step - barW) / 2}" y="${roof}" width="${barW}" height="${Math.max(1, bottom - roof)}" fill="${color}"/>`;
     }).join('');
   }).join('');
-  const leftTick = hours.length ? '00:00' : t('date.short', data.date(state.from));
-  const rightTick = hours.length ? '23:00' : t('date.short', data.date(state.to));
-  const rightNote = facts.peakDay && n > 1 ? text(x1, 638, 24, esc(t('card.peakMonth', t('date.long', data.date(facts.peakDay.day)), tokens(facts.peakDay.value))), { fill: '--ink-2', anchor: 'end' })
-    : facts.busiestHour ? text(x1, 638, 24, esc(t('card.peakMonth', `${two(facts.busiestHour.hour)}:00`, percent(facts.busiestHour.share))), { fill: '--ink-2', anchor: 'end' }) : '';
-  return `${text(x0, 638, 28, esc(t('card.dailyTitle')), { weight: 600 })}${rightNote}
+  const [left, right] = hours.length ? ['00:00', '23:00'] : [t('date.short', data.date(state.from)), n > 1 ? t('date.short', data.date(state.to)) : ''];
+  const note = !details ? '' : n > 1 && facts.peakDay ? t('card.peakMonth', t('date.long', data.date(facts.peakDay.day)), tokens(facts.peakDay.value))
+    : facts.busiestHour ? t('card.peakMonth', `${two(facts.busiestHour.hour)}:00`, percent(facts.busiestHour.share)) : '';
+  return `${heading(t('card.dailyTitle'), note)}
     ${grids}<g stroke="var(--bg)" stroke-width="1.5">${bars}</g>
-    ${text(x0, 902, 21, esc(leftTick), { font: NUMBER, fill: '--ink-2' })}${n > 1 || hours.length ? text(x1, 902, 21, esc(rightTick), { font: NUMBER, fill: '--ink-2', anchor: 'end' }) : ''}`;
+    ${text(x0, 902, 21, esc(left), { font: NUMBER, fill: '--ink-2' })}${right ? text(x1, 902, 21, esc(right), { font: NUMBER, fill: '--ink-2', anchor: 'end' }) : ''}`;
 }
 
-function renderAnnual({ data, state, status }, { withCost, icons, logo, colorOf }) {
+function renderAnnual({ data, state, status }, { withCost, details, icons, logo, colorOf }) {
   const facts = annualFacts(data, state, status.settings.plans ?? {}, withCost);
-  const [from, to] = [data.date(state.from), data.date(state.to)];
-  const period = state.from === state.to
-    ? t('date.yearLong', from)
-    : facts.crossYear ? t('date.between', t('date.yearLong', from), t('date.yearLong', to)) : t('date.between', t('date.long', from), t('date.long', to));
+  const single = state.from === state.to;
+  const [from, to] = [state.from, state.to].map((day) => t('date.long', data.date(day)));
   const text = (x, y, size, body, { font = TEXT, fill = '--ink', anchor = 'start', weight = 400, spacing = '' } = {}) =>
     `<text x="${x}" y="${y}" font-family="${font}" font-size="${size}" font-weight="${weight}" fill="var(${fill})" text-anchor="${anchor}"${spacing ? ` letter-spacing="${spacing}"` : ''}>${body}</text>`;
-
-  // 顶部比例构成条
+  const rule = (y, width = 1.5) => `<line x1="${M}" x2="${W - M}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="${width}"/>`;
   const barW = W - M * 2;
+
+  // 大数字下面的比例条，颜色对应下面的工具列表。
   let cursor = M;
-  const compBar = facts.seriesParts.map(({ color, value }, i) => {
-    const segW = facts.sum ? (barW * value) / facts.sum : 0;
+  const composition = facts.layers.map(({ color, share }, i) => {
     const x = cursor;
-    cursor += segW;
-    const gap = i < facts.seriesParts.length - 1 && segW > 4 ? 2 : 0;
-    const w = Math.min(M + barW - x, Math.max(1, segW - gap));
-    return `<rect x="${x.toFixed(1)}" y="406" width="${Math.max(0, w).toFixed(1)}" height="12" rx="3" fill="${color}"/>`;
+    cursor += barW * share;
+    return `<rect x="${x.toFixed(1)}" y="406" width="${Math.max(1, barW * share - (i < facts.layers.length - 1 ? 2 : 0)).toFixed(1)}" height="12" rx="3" fill="${color}"/>`;
   }).join('');
 
-  // 四格关键里程碑
-  const single = state.from === state.to;
-  const streakSub = facts.streak.best > 1 ? t('date.between', t('date.short', data.date(facts.streak.from)), t('date.short', data.date(facts.streak.to))) : '';
-  const fourthCol = facts.busiestHour
+  const last = facts.busiestHour
     ? [t('card.hour'), `${two(facts.busiestHour.hour)}:00`, t('card.hourShare', percent(facts.busiestHour.share))]
     : [t('card.dailyAvg'), tokens(facts.dailyAvg), t('card.messagesCount', facts.messages.toLocaleString('en-US'))];
+  const active = [t('card.activeDays'), t('fact.days', facts.activeDays)];
+  const { streak, peakDay } = facts;
   const stats = single
-    ? [
-        [t('card.activeDays'), t('fact.days', facts.activeDays), ''],
-        [t('fact.messages'), facts.messages.toLocaleString('en-US'), ''],
-        [t('fact.cache'), percent(facts.cacheShare), ''],
-        fourthCol
-      ]
+    ? [[...active, ''], [t('fact.messages'), facts.messages.toLocaleString('en-US'), ''], [t('fact.cache'), percent(facts.cacheShare), ''], last]
     : [
-        [t('card.activeDays'), t('fact.days', facts.activeDays), t('card.activeRate', percent(facts.activeDays / facts.spanDays), facts.spanDays)],
-        [t('card.streak'), t('fact.days', facts.streak.best), streakSub],
-        [t('card.peak'), facts.peakDay ? tokens(facts.peakDay.value) : '0', facts.peakDay ? t(facts.crossYear ? 'date.yearLong' : 'date.long', data.date(facts.peakDay.day)) : ''],
-        fourthCol
-      ];
-  const colW = barW / 4;
-  const statGrid = stats.map(([label, value, sub], i) => {
-    const x = M + i * colW + (i ? 20 : 0);
-    const divider = i ? `<line x1="${M + i * colW}" x2="${M + i * colW}" y1="466" y2="568" stroke="var(--line)" stroke-width="1.5"/>` : '';
-    return `${divider}${text(x, 484, 23, esc(label), { fill: '--ink-2' })}${text(x, 536, 44, esc(value), { font: NUMBER, weight: 600 })}${sub ? text(x, 568, 20, esc(sub), { fill: '--ink-2' }) : ''}`;
-  }).join('');
-
-  // Top 4 工具占比
-  const leadShare = facts.tools[0]?.share || 1;
-  const trackX = 436;
-  const trackW = 326;
-  const rowPitch = facts.tools.length <= 2 ? 68 : 56;
-  const startY = facts.tools.length <= 2 ? 1038 : 1020;
-  const toolRows = facts.tools.map(({ id, color, tokens: amount, share }, i) => {
-    const y = startY + i * rowPitch;
-    const fillW = Math.max(12, (trackW * share) / leadShare);
-    const mark = icons[id]
-      ? `<image href="${icons[id]}" x="${M}" y="${y - 31}" width="42" height="42"/>`
-      : `<rect x="${M + 8}" y="${y - 22}" width="24" height="24" rx="6" fill="${color}"/>`;
-    return `${mark}${text(M + 56, y, 30, esc(clipText(toolName(id), 18)))}
-      <rect x="${trackX}" y="${y - 16}" width="${trackW}" height="12" rx="6" fill="var(--line)" opacity=".45"/>
-      <rect x="${trackX}" y="${y - 16}" width="${fillW.toFixed(1)}" height="12" rx="6" fill="${color}"/>
-      ${text(892, y, 26, esc(tokens(amount)), { font: NUMBER, fill: '--ink-2', anchor: 'end' })}
-      ${text(W - M, y, 30, esc(percent(share)), { font: NUMBER, anchor: 'end', weight: 600 })}`;
-  }).join('');
-
-  // 全年主力工具演变彩带
-  const ribbonCount = facts.months.length;
-  const ribbonW = ribbonCount > 0 ? barW / ribbonCount : barW;
-  const ribbon = facts.months.map((m, i) => {
-    const x = M + i * ribbonW;
-    const gap = ribbonCount > 1 && i < ribbonCount - 1 ? 3 : 0;
-    const w = Math.min(M + barW - x, Math.max(2, ribbonW - gap));
-    const fill = m.leaderColor ?? 'var(--line)';
-    return `<rect x="${x.toFixed(1)}" y="1272" width="${Math.max(0, w).toFixed(1)}" height="12" rx="3" fill="${fill}"${m.leaderColor ? '' : ' opacity=".55"'}/>`;
-  }).join('');
-  const evolveLen = visualLen(facts.evolution.text);
-  const evolveSize = evolveLen <= 68 ? 25 : evolveLen <= 82 ? 22 : evolveLen <= 96 ? 19 : 17.5;
-  const evolveBlock = facts.evolution.text
-    ? `<line x1="${M}" x2="${W - M}" y1="1222" y2="1222" stroke="var(--line)" stroke-width="1.5"/>
-       ${text(M, 1256, 23, esc(t('card.evolveTitle')), { fill: '--ink-2', weight: 600 })}
-       ${ribbon}${text(M, 1322, evolveSize, esc(clipVisual(facts.evolution.text, 106)), { fill: '--ink' })}`
-    : '';
-
-  // 底部栏（根据 withCost 切换隐私/费用视图）
-  let footer = '';
-  if (withCost) {
-    const items = [
-      [t('card.cost'), dollars(facts.cost)],
-      [t('fact.price'), dollars(facts.perMillion ?? 0)],
-      ...(facts.back ? [[t('card.payback'), t('card.times', facts.back.times.toFixed(1))]] : [[t('fact.cache'), percent(facts.cacheShare)]])
+      [...active, t('card.activeRate', percent(facts.activeDays / facts.spanDays), facts.spanDays)],
+      [t('card.streak'), t('fact.days', streak.best), streak.best > 1 ? t('date.between', ...[streak.from, streak.to].map((day) => t('date.short', data.date(day)))) : ''],
+      [t('card.peak'), tokens(peakDay?.value ?? 0), peakDay ? t('date.long', data.date(peakDay.day)) : ''],
+      last
     ];
-    footer = items.map(([label, val], i) => {
-      const x = M + i * (barW / 3);
-      return `${text(x, 1388, 30, esc(val), { font: NUMBER, weight: 600 })}${text(x, 1418, 21, esc(label), { fill: '--ink-2' })}`;
-    }).join('');
-  } else {
-    footer = `${text(M, 1398, 23, esc(t('card.annualFooter', facts.messages.toLocaleString('en-US'), percent(facts.cacheShare))), { fill: '--ink-2' })}
-      ${text(W - M, 1398, 22, esc(facts.yearLabel), { font: NUMBER, fill: '--ink-2', anchor: 'end' })}`;
-  }
+  // 每项下面的小字写着具体日期和占比，有人不想公开，所以默认不写，这时上下居中。
+  const drop = details ? 0 : 13;
+  const statGrid = stats.map(([label, value, sub], i) => {
+    const line = M + (i * barW) / 4;
+    const x = line + (i ? 20 : 0);
+    return `${i ? `<line x1="${line}" x2="${line}" y1="466" y2="568" stroke="var(--line)" stroke-width="1.5"/>` : ''}${text(x, 484 + drop, 23, esc(label), { fill: '--ink-2' })}${text(x, 536 + drop, 44, esc(value), { font: NUMBER, weight: 600 })}${details && sub ? text(x, 568, 20, esc(sub), { fill: '--ink-2' }) : ''}`;
+  }).join('');
+
+  // 左边工具，右边模型，上下对齐。超过四行时改用矮一点的行，用量挪到占比前面。
+  const column = 440;
+  const ranking = ({ list }, x, title, count, nameOf, markOf) => {
+    const most = Math.max(...list.map(({ share }) => share));
+    const short = list.length > 4;
+    const [top, tall, size, thick, length] = short ? [1012, 8, 25, 6, column] : [1022, 18, 28, 10, 330];
+    const pitch = Math.min(short ? 70 : 110, (1312 - top - tall - thick) / Math.max(1, list.length - 1));
+    return `${text(x, 966, 28, esc(title), { weight: 600 })}${text(x + column, 966, 24, esc(count), { fill: '--ink-2', anchor: 'end' })}${list.map((row, i) => {
+      const y = top + i * pitch;
+      const mark = markOf?.(row, y) ?? '';
+      const indent = mark ? 50 : 0;
+      const [own, name] = fit(nameOf(row.k), column - indent - (short ? 160 : 84), size);
+      const bar = (width, body) => `<rect x="${x}" y="${(y + tall).toFixed(1)}" width="${width.toFixed(1)}" height="${thick}" rx="${thick / 2}" ${body}/>`;
+      const width = Math.max(thick, (length * row.share) / most);
+      const id = `bar-${x}-${i}`;
+      let from = x;
+      const parts = (row.parts ?? [[row.color, 1]]).map(([color, share]) => { const left = from; from += width * share; return `<rect x="${left.toFixed(1)}" y="${(y + tall).toFixed(1)}" width="${(width * share).toFixed(1)}" height="${thick}" fill="${color}"/>`; }).join('');
+      return `${mark}${text(x + indent, y, own, esc(name))}${text(x + column, y, size, esc(percent(row.share)), { font: NUMBER, anchor: 'end', weight: 600 })}
+        ${text(x + column - (short ? 68 : 0), short ? y : y + 30, 21, esc(tokens(row.tokens)), { font: NUMBER, fill: '--ink-2', anchor: 'end' })}
+        ${bar(length, 'fill="var(--line)" opacity=".45"')}<clipPath id="${id}">${bar(width, '')}</clipPath><g clip-path="url(#${id})">${parts}</g>`;
+    }).join('')}`;
+  };
+  const toolMark = ({ k, color }, y) => {
+    const icon = k >= 0 && icons[data.tools[k].id];
+    return icon ? `<image href="${icon}" x="${M}" y="${y - 29}" width="38" height="38"/>` : `<rect x="${M + 8}" y="${y - 21}" width="22" height="22" rx="6" fill="${color}"/>`;
+  };
+  const toolList = ranking(facts.tools, M, t('card.toolsTitle'), t('card.toolsCount', facts.tools.count), (k) => (k < 0 ? t('other.tool') : toolName(data.tools[k].id)), toolMark);
+  const modelList = ranking(facts.models, W - M - column, t('card.modelsTitle'), t('card.modelsCount', facts.models.count), (k) => data.seriesName('model', k));
+
+  const footer = withCost
+    ? [
+        [t('card.cost'), dollars(facts.cost)], [t('fact.price'), dollars(facts.perMillion)],
+        facts.back ? [t('card.payback'), t('card.times', facts.back.times.toFixed(1))] : [t('fact.cache'), percent(facts.cacheShare)]
+      ].map(([label, value], i) => `${text(M + (i * barW) / 3, 1388, 30, esc(value), { font: NUMBER, weight: 600 })}${text(M + (i * barW) / 3, 1418, 21, esc(label), { fill: '--ink-2' })}`).join('')
+    : `${text(M, 1398, 23, esc(t('card.annualFooter', facts.messages.toLocaleString('en-US'), percent(facts.cacheShare))), { fill: '--ink-2' })}${text(W - M, 1398, 22, facts.year, { font: NUMBER, fill: '--ink-2', anchor: 'end' })}`;
 
   return resolveVars(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${AH}" viewBox="0 0 ${W} ${AH}"><rect width="${W}" height="${AH}" fill="var(--bg)"/>
     <svg x="${M}" y="62" width="44" height="44" viewBox="30 28 196 200">${logo}</svg>
     ${text(M + 58, 96, 34, 'TokStrata', { font: NUMBER, weight: 600 })}
-    ${text(W - M, 94, 24, esc(period), { fill: '--ink-2', anchor: 'end' })}
-    ${text(M, 164, 24, esc(t('card.annualKicker', facts.yearLabel)), { font: NUMBER, fill: '--ink-2', weight: 600, spacing: '2' })}
+    ${text(W - M, 94, 24, esc(single ? from : t('date.between', from, to)), { fill: '--ink-2', anchor: 'end' })}
+    ${text(M, 164, 24, esc(t('card.annualKicker', facts.year)), { font: NUMBER, fill: '--ink-2', weight: 600, spacing: '2' })}
     ${text(M - 8, 326, 186, `${esc(tokens(facts.sum))}<tspan dx="18" font-family="${TEXT}" font-size="34" font-weight="400" fill="var(--ink-2)">${esc(t('unit.tokens'))}</tspan>`, { font: NUMBER, weight: 600 })}
     ${text(M, 376, 27, esc(t('card.annualLead', facts.activeDays, facts.spanDays, facts.sessions, tokens(facts.dailyAvg))), { fill: '--ink-2' })}
-    ${compBar}
-    <line x1="${M}" x2="${W - M}" y1="448" y2="448" stroke="var(--line)" stroke-width="1.5"/>
-    ${statGrid}
-    <line x1="${M}" x2="${W - M}" y1="584" y2="584" stroke="var(--line)" stroke-width="1.5"/>
-    ${annualChart(data, state, facts, text)}
-    ${text(M, 966, 28, esc(t('card.toolsTitle')), { weight: 600 })}
-    ${text(W - M, 966, 24, esc(t('card.toolsCount', facts.totalTools)), { fill: '--ink-2', anchor: 'end' })}
-    ${toolRows}
-    ${evolveBlock}
-    <line x1="${M}" x2="${W - M}" y1="1348" y2="1348" stroke="var(--line)" stroke-width="2"/>
-    ${footer}</svg>`, colorOf);
+    ${composition}${rule(448)}${statGrid}${rule(584)}
+    ${annualChart(data, state, facts, text, details)}
+    ${toolList}${modelList}
+    ${rule(1348, 2)}${footer}</svg>`, colorOf);
 }
 
 /** 拼成一张独立的 SVG。单独成图后读不到页面的样式，所以颜色先换成实际的值，图标由调用的地方转成内嵌数据传进来。 */
-export function cardSvg(view, { withCost = false, layout = 'standard', icons, logo, colorOf }) {
-  if (layout === 'annual') return renderAnnual(view, { withCost, icons, logo, colorOf });
+export function cardSvg(view, { withCost = false, details = false, layout = 'standard', year, icons, logo, colorOf }) {
   const { data, state, status } = view;
+  if (layout === 'annual') return renderAnnual({ data, status, state: { ...state, ...yearRange(data, year ?? annualYear(data, state)) } }, { withCost, details, icons, logo, colorOf });
   const { sum, days, sessions, tools, facts } = cardFacts(data, state, status.settings.plans ?? {}, withCost);
   const [from, to] = [data.date(state.from), data.date(state.to)];
   const period = state.from === state.to ? t('date.full', from) : t('date.between', t('date.long', from), t('date.long', to));
@@ -424,8 +368,7 @@ async function toPng(url) {
 
 export async function openCard(dialog, view, bridge) {
   const { data, state, status } = view;
-  const { tools } = cardFacts(data, state, {}, false);
-  const files = status.settings.icons ? tools.map(({ id }) => id).filter(iconName) : [];
+  const files = status.settings.icons ? data.tools.map(({ id }) => id).filter(iconName) : [];
   const icons = Object.fromEntries(await Promise.all(files.map(async (id) => {
     try {
       const response = await fetch(`icons/${iconName(id)}.png`);
@@ -434,40 +377,47 @@ export async function openCard(dialog, view, bridge) {
   })));
   const style = getComputedStyle(document.documentElement);
   const logo = document.querySelector('header h1 svg').innerHTML;
-  const url = (layout, withCost) => `data:image/svg+xml,${encodeURIComponent(cardSvg(view, { layout, withCost, icons, logo, colorOf: (name) => style.getPropertyValue(name).trim() }))}`;
-  let layout = 'standard';
+  const years = annualYears(data, state);
+  let [layout, year] = ['standard', annualYear(data, state)];
+  const url = (shown) => `data:image/svg+xml,${encodeURIComponent(cardSvg(view, { layout, year, ...shown, icons, logo, colorOf: (name) => style.getPropertyValue(name).trim() }))}`;
+  const choices = (name, label, list) => `<div class="seg" role="group" data-choice="${name}" aria-label="${esc(label)}">${list.map(([value, body]) => `<button data-value="${value}">${esc(body)}</button>`).join('')}</div>`;
 
   dialog.dataset.panel = 'card';
   dialog.className = 'card';
-  dialog.innerHTML = `<div class="top"><h2>${esc(t('card.title'))}</h2><button class="act" data-close>${esc(t('action.close'))}</button><p>${esc(t('card.note'))}</p></div>
-    <div class="body"><div class="seg" role="group" aria-label="${esc(t('card.layout'))}"><button data-layout="standard" aria-pressed="true">${esc(t('card.layoutStandard'))}</button><button data-layout="annual" aria-pressed="false">${esc(t('card.layoutAnnual'))}</button></div>
+  dialog.innerHTML = `<div class="top"><h2>${esc(t('card.title'))}</h2><button class="act" data-close>${esc(t('action.close'))}</button><p></p></div>
+    <div class="body"><div class="choices">${choices('layout', t('card.layout'), [['standard', t('card.layoutStandard')], ['annual', t('card.layoutAnnual')]])}${choices('year', t('card.year'), years.map((value) => [value, value]))}</div>
     <img class="preview" alt="${esc(t('card.title'))}">
-    <label class="field"><span>${esc(t('card.withCost'))}</span><input type="checkbox"></label>
+    ${['withCost', 'details'].map((name) => `<label class="field"><span>${esc(t(`card.${name}`))}</span><input type="checkbox" name="${name}"></label>`).join('')}
     <div class="buttons"><button class="act line" data-save>${esc(t('card.save'))}</button><button class="act line" data-copy>${esc(t('card.copy'))}</button><span class="dim" role="status"></span></div></div>`;
-  const [preview, box, done, group] = ['.preview', 'input', '[role="status"]', '.seg'].map((selector) => dialog.querySelector(selector));
-  const render = () => { preview.src = url(layout, box.checked); done.textContent = ''; };
+  const [note, preview, done] = ['.top p', '.preview', '[role="status"]'].map((selector) => dialog.querySelector(selector));
+  const boxes = [...dialog.querySelectorAll('input')];
+  const render = () => {
+    const annual = layout === 'annual';
+    for (const button of dialog.querySelectorAll('[data-value]')) button.setAttribute('aria-pressed', String([layout, String(year)].includes(button.dataset.value)));
+    // 只有一年可选时不用显示年份按钮。
+    dialog.querySelector('[data-choice="year"]').hidden = !annual || years.length < 2;
+    note.textContent = annual ? t('card.annualNote', year) : t('card.note');
+    // 标准战报上本来就没有这些小字。
+    boxes.find(({ name }) => name === 'details').parentElement.hidden = !annual;
+    preview.src = url(Object.fromEntries(boxes.map(({ name, checked }) => [name, checked])));
+    done.textContent = '';
+  };
   render();
-  group.addEventListener('click', (event) => {
-    const next = event.target.dataset?.layout;
-    if (!next || next === layout) return;
-    layout = next;
-    for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.layout === layout));
+  dialog.querySelector('.choices').addEventListener('click', ({ target }) => {
+    const { value } = target.dataset;
+    if (!value) return;
+    if (target.parentElement.dataset.choice === 'year') year = Number(value);
+    else layout = value;
     render();
   });
-  // 这个开关只管这张图，不是程序设置，不要让它冒泡上去被存起来。
-  box.addEventListener('change', (event) => { event.stopPropagation(); render(); });
+  // 这两个开关只管这张图，不是程序设置，不要让它们冒泡上去被存起来。
+  for (const box of boxes) box.addEventListener('change', (event) => { event.stopPropagation(); render(); });
   const act = (selector, run, success) => dialog.querySelector(selector).addEventListener('click', async () => {
     done.textContent = '';
     // 在对话框里点了取消时返回 null，什么都不用说。
     try { if (await run(await toPng(preview.src)) !== null) done.textContent = t(success); } catch { done.textContent = t('card.failed'); }
   });
-  const fileName = () => {
-    if (layout === 'annual') {
-      const [fy, ty] = [data.date(state.from).getUTCFullYear(), data.date(state.to).getUTCFullYear()];
-      return `tokstrata-annual-${fy === ty ? fy : `${fy}-${ty}`}.png`;
-    }
-    return `tokstrata-${isoDate(data.date(state.from))}-${isoDate(data.date(state.to))}.png`;
-  };
+  const fileName = () => (layout === 'annual' ? `tokstrata-annual-${year}.png` : `tokstrata-${isoDate(data.date(state.from))}-${isoDate(data.date(state.to))}.png`);
   act('[data-save]', (png) => bridge.saveImage(fileName(), png), 'card.saved');
   act('[data-copy]', (png) => bridge.copyImage(png), 'card.copied');
   if (!dialog.open) dialog.showModal();

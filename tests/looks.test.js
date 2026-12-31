@@ -9,8 +9,9 @@ import { DEFAULTS, mergeSettings } from '../src/core/settings.js';
 import { drawPlot } from '../src/renderer/charts/plot.js';
 import { bands } from '../src/renderer/charts/strata.js';
 import { COL, Data, tokensOf, total } from '../src/renderer/data.js';
+import { tokens } from '../src/renderer/format.js';
 import { strataSeries } from '../src/renderer/grids.js';
-import { annualFacts, cardSvg } from '../src/renderer/panels/card.js';
+import { annualFacts, annualYear, annualYears, cardSvg } from '../src/renderer/panels/card.js';
 import { setLanguage } from '../src/shared/i18n/index.js';
 import { drawLists } from '../src/renderer/panels/lists.js';
 import { toolIcon } from '../src/renderer/panels/parts.js';
@@ -209,156 +210,135 @@ describe('战报图', () => {
 });
 
 describe('年度总结战报图', () => {
-  const drawAnnual = (range, options = {}, own = data) => cardSvg(
-    { data: own, state: { filters: none, by: 'model', metric: 'cost', ...range }, status: { settings: { plans: { claude: 100 } } } },
+  const draw = (state = {}, options = {}, own = data) => cardSvg(
+    { data: own, state: { filters: none, by: 'model', metric: 'cost', from: own.today, to: own.today, ...state }, status: { settings: { plans: { claude: 100 } } } },
     { layout: 'annual', icons: {}, logo: '', colorOf: (name) => `[${name}]`, ...options }
   );
   const words = (svg) => svg.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-  const multiMonth = (base, totalDays, entries, hours = []) => new Data({
-    base, now: Date.parse(`${base}T12:00Z`) + (totalDays - 1) * 86_400_000, zone: 'UTC', sessions: [],
-    models: [{ name: 'm', forms: ['m'] }],
-    tools: ['claude', 'codex', 'antigravity', 'workbuddy'].map((id) => ({ id, name: id })),
-    projects: ['secret-proj'].map((name) => ({ kind: null, name, path: `D:/${name}`, forms: 1 })),
-    rows: entries.map(([day, tool, n, cost = 1]) => [day, tool, 0, 0, -1, n, 0, 0, 0, cost, 2]),
-    hours: hours.map((h) => [...h, 0])
-  });
+  /** rows 每项是 [日期, 工具, 模型, token]，hours 每项是 [日期, 钟点, 工具, token]。 */
+  const TOOLS = ['claude', 'codex', 'antigravity', 'workbuddy', 'cursor', 'gemini'];
+  const MODELS = ['opus', 'gpt', 'flash', 'hy', 'auto', 'mini', 'nano', 'tiny'];
+  const made = (today, rows, hours = []) => {
+    const base = rows.map(([date]) => date).sort()[0];
+    const at = (date) => Math.round((Date.parse(date) - Date.parse(base)) / 86_400_000);
+    return new Data({
+      base, now: Date.parse(`${today}T12:00Z`), zone: 'UTC', sessions: [], models: MODELS.map((name) => ({ name, forms: [name] })), tools: TOOLS.map((id) => ({ id, name: id })),
+      projects: [{ kind: null, name: 'secret-proj', path: 'D:/secret-proj', forms: 1 }],
+      rows: rows.map(([date, tool, model, n]) => [at(date), tool, model, 0, -1, n, 0, 0, 0, 1, 2]), hours: hours.map(([date, ...rest]) => [at(date), ...rest, 0])
+    });
+  };
+  /** 某一栏里的名字和占比，从上到下。 */
+  const column = (svg, x) => [...svg.matchAll(/<text x="(\d+)" y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)].filter(([, , y]) => y >= 1000 && y < 1340).map(([, tx, y, text]) => ({ tx: Number(tx), y, text })).filter(({ tx }) => tx === x).map(({ text }) => text);
 
-  it('不带项目名、会话标题、路径或筛选模型名，且不含未替换变量或坏数字', () => {
+  it('不带项目名、会话标题和路径，也没有没换掉的变量和坏掉的数字', () => {
     const secrets = [...data.projects.flatMap(({ name, path: where }) => [name, where]), ...data.sessions.map(({ title }) => title)];
-    const ranges = [{ from: data.today, to: data.today }, { from: data.today - 20, to: data.today }, { from: 0, to: data.today }];
-    const filters = [none, ...data.projects.map((_, k) => ({ ...none, project: data.key('project', k) })), ...data.models.map((_, k) => ({ ...none, model: data.key('model', k) }))];
-    for (const range of ranges) for (const filter of filters) {
-      if (!data.rowsIn(range.from, range.to, filter).length) continue;
-      const svg = drawAnnual({ ...range, filters: filter }, { withCost: true });
-      assert.deepEqual([...secrets, filter.model].filter((text) => text && svg.includes(text)), []);
-      assert.doesNotMatch(svg, /var\(|NaN|Infinity|undefined/);
-      assert.doesNotMatch(svg, /<(?![/a-z])/);
+    const filters = [none, ...data.projects.map((_, k) => ({ ...none, project: data.key('project', k) })), ...data.models.map((_, k) => ({ ...none, model: data.key('model', k) })), ...data.tools.map(({ id }) => ({ ...none, tool: id }))];
+    for (const filter of filters) for (const shown of [true, false]) {
+      const svg = draw({ filters: filter }, { withCost: shown, details: shown });
+      assert.deepEqual(secrets.filter((text) => text && svg.includes(text)), []);
+      assert.doesNotMatch(svg, /var\(|NaN|Infinity|undefined|<(?![/a-z])/);
     }
   });
 
-  it('默认不显示费用与订阅倍数，开启 withCost 后才显示', () => {
-    const off = drawAnnual({ from: 0, to: data.today });
-    assert.doesNotMatch(off, /\$|倍/);
-    const on = drawAnnual({ from: 0, to: data.today }, { withCost: true });
-    assert.match(on, /\$[\d,.]+/);
-    assert.match(on, /倍/);
+  it('不管现在选的是哪段时间，都用整年的数据', () => {
+    const whole = draw({ from: 0, to: data.today });
+    for (const range of [{ from: data.today, to: data.today }, { from: data.today - 6, to: data.today }, { from: 30, to: 60 }]) assert.equal(draw(range), whole);
+    assert.match(words(whole), /5 月 28 日 到 12 月 23 日 2026 年度总结/);
+    assert.ok(whole.includes(`>${tokens(total(data.rows, tokensOf))}<`));
   });
 
-  it('全年 12 个月与跨年区间渲染正确，包含月度地层、活跃天数、连击与峰值', () => {
-    // 2026 全年 365 天
-    const entries = Array.from({ length: 12 }, (_, m) => [m * 30, m < 6 ? 2 : 0, 1000 * (m + 1)]);
-    entries.push([1, 2, 1200], [2, 2, 1500]);
-    const fullYear = multiMonth('2026-01-01', 365, entries);
-    const svg = drawAnnual({ from: 0, to: 364 }, {}, fullYear);
-    assert.match(words(svg), /2026 年度总结/);
-    assert.match(words(svg), /月度地层/);
-    assert.match(words(svg), /14 天/);
-    assert.match(words(svg), /3 天/);
-    assert.match(svg, /<clipPath id="annual-clip">/);
-    assert.doesNotMatch(svg, /var\(|NaN|Infinity|undefined/);
-
-    // 跨年 2025-10 到 2026-03
-    const cross = multiMonth('2025-10-01', 180, [[0, 2, 500], [40, 2, 500], [70, 0, 600], [100, 0, 700], [130, 1, 800], [160, 1, 900]]);
-    const crossSvg = drawAnnual({ from: 0, to: 179 }, {}, cross);
-    assert.match(words(crossSvg), /2025–2026 年度总结/);
-    assert.match(words(crossSvg), /25\/10/);
-    assert.match(words(crossSvg), /26\/3/);
+  it('数据跨年时一次只算一年，默认看选的时间结束的那年', () => {
+    const own = made('2026-03-10', [['2025-11-20', 0, 0, 5000], ['2025-12-31', 0, 0, 700], ['2026-01-01', 1, 1, 30], ['2026-03-01', 1, 1, 40]]);
+    const state = (from, to) => ({ filters: none, from: own.indexOf(Date.parse(from)), to: own.indexOf(Date.parse(to)) });
+    assert.deepEqual(annualYears(own, { filters: none }), [2025, 2026]);
+    assert.deepEqual([annualYear(own, state('2025-11-20', '2026-03-10')), annualYear(own, state('2025-12-01', '2025-12-31'))], [2026, 2025]);
+    assert.match(words(draw({}, { year: 2025 }, own)), /11 月 20 日 到 12 月 31 日 2025 年度总结 5\.7K/);
+    assert.match(words(draw({}, { year: 2026 }, own)), /1 月 1 日 到 3 月 10 日 2026 年度总结 70 /);
+    // 按筛选后还有用量的年份给。
+    assert.deepEqual(annualYears(own, { filters: { ...none, tool: 'claude' } }), [2025]);
+    assert.equal(annualYear(own, { ...state('2026-03-01', '2026-03-10'), filters: { ...none, tool: 'claude' } }), 2025);
   });
 
-  it('主力工具演变覆盖单一工具、2-3 段切换与 4 段以上轮换', () => {
-    const single = multiMonth('2026-01-01', 90, [[0, 0, 100], [35, 0, 200], [70, 0, 300]]);
-    assert.match(annualFacts(single, { from: 0, to: 89, filters: none }, {}, false).evolution.text, /连续 3 个月位居第一/);
-
-    const twoEras = multiMonth('2026-01-01', 120, [[0, 2, 100], [35, 2, 100], [70, 0, 200], [100, 0, 200]]);
-    assert.match(annualFacts(twoEras, { from: 0, to: 119, filters: none }, {}, false).evolution.text, /→/);
-
-    const fourEras = multiMonth('2026-01-01', 150, [[0, 0, 100], [35, 1, 100], [70, 2, 100], [100, 0, 100], [130, 3, 100]]);
-    assert.match(annualFacts(fourEras, { from: 0, to: 149, filters: none }, {}, false).evolution.text, /登顶月榜/);
+  it('一月里默认给去年的，没有去年的才给今年的', () => {
+    const both = made('2027-01-04', [['2026-06-01', 0, 0, 10], ['2027-01-02', 0, 0, 10]]);
+    const fresh = made('2027-01-04', [['2027-01-02', 0, 0, 10]]);
+    assert.deepEqual([both, fresh].map((own) => annualYear(own, { from: own.today, to: own.today, filters: none })), [2026, 2027]);
   });
 
-  it('筛了项目或模型后不显示最猛时段，自动回退到活跃日均', () => {
-    const own = multiMonth('2026-06-01', 60, [[0, 0, 1000], [35, 1, 2000]], [[0, 22, 0, 1000], [35, 22, 1, 2000]]);
-    assert.match(words(drawAnnual({ from: 0, to: 59 }, {}, own)), /22:00/);
-    const filtered = drawAnnual({ from: 0, to: 59, filters: { ...none, project: 'D:/secret-proj' } }, {}, own);
-    assert.doesNotMatch(words(filtered), /22:00/);
-    assert.match(words(filtered), /活跃日均/);
+  it('工具列前三、模型列前六，其余合成“其他”，加起来是全部', () => {
+    const own = made('2026-12-20', MODELS.flatMap((_, k) => ['2026-10-05', '2026-12-05'].map((date) => [date, k % TOOLS.length, k, 900 - k * 100])));
+    const facts = annualFacts(own, { from: 0, to: own.today, filters: none }, {}, false);
+    assert.deepEqual([facts.tools.list.map(({ k }) => k), facts.tools.count], [[0, 1, 2, -1], 6]);
+    assert.deepEqual([facts.models.list.map(({ k }) => k), facts.models.count], [[0, 1, 2, 3, 4, 5, -1], 8]);
+    for (const { list } of [facts.tools, facts.models]) assert.equal(list.reduce((n, row) => n + row.tokens, 0), facts.sum);
+    const svg = draw({}, {}, own);
+    assert.deepEqual(column(svg, 122), ['Claude Code', 'Codex', 'Antigravity', '其他工具']);
+    assert.deepEqual(column(svg, 568), ['opus', 'gpt', 'flash', 'hy', 'auto', 'mini', '其他模型']);
+    assert.match(words(svg), /共 6 个工具[\s\S]*共 8 个模型/);
+    // 图、比例条和模型的横条只用工具列表里有的颜色，不然有的颜色找不到名字。
+    assert.deepEqual([...svg.matchAll(/y="406"[^>]*fill="([^"]+)"/g)].map(([, color]) => color).sort(), ['[--antigravity]', '[--claude]', '[--codex]', '[--other]']);
+    assert.doesNotMatch(svg, /\[--(workbuddy|t\d|s\d)\]/);
   });
 
-  it('单日与单月区间回退为柱状分布，英文版不泄漏中文', () => {
-    const oneMonth = multiMonth('2026-12-01', 10, [[0, 0, 100], [5, 1, 300], [9, 2, 200]], [[9, 10, 2, 200]]);
-    assert.match(words(drawAnnual({ from: 0, to: 9 }, {}, oneMonth)), /用量分布/);
-    assert.match(words(drawAnnual({ from: 9, to: 9 }, {}, oneMonth)), /200/);
+  it('只比名额多一个时直接写名字，不写“其他”', () => {
+    const own = (n) => made('2026-12-20', Array.from({ length: n }, (_, k) => ['2026-12-05', Math.min(k, 3), k, 900 - k * 100]));
+    assert.deepEqual([column(draw({}, {}, own(4)), 122).at(-1), column(draw({}, {}, own(7)), 568).at(-1), column(draw({}, {}, own(8)), 568).at(-1)], ['WorkBuddy', 'nano', '其他模型']);
+  });
 
+  it('模型的横条按工具分段', () => {
+    const own = made('2026-12-20', [['2026-12-05', 0, 0, 300], ['2026-12-05', 2, 0, 100], ['2026-12-05', 1, 1, 200]]);
+    const { models } = annualFacts(own, { from: 0, to: own.today, filters: none }, {}, false);
+    assert.deepEqual(models.list.map(({ parts }) => parts), [[['var(--antigravity)', 0.25], ['var(--claude)', 0.75]], [['var(--codex)', 1]]]);
+  });
+
+  it('具体日期和占比默认不写，打开后才有', () => {
+    const own = made('2026-12-20', [['2026-10-05', 0, 0, 1000], ['2026-12-05', 1, 1, 2000], ['2026-12-06', 1, 1, 500]], [['2026-12-05', 22, 1, 2000]]);
+    const exact = [/占 \d+ 天中的/, /12\/5 到 12\/6/, /12 月 5 日/, /占全天/];
+    const [off, on] = [draw({}, {}, own), draw({}, { details: true }, own)].map(words);
+    for (const text of exact) { assert.doesNotMatch(off, text); assert.match(on, text); }
+    // 数字本身都还在。
+    for (const text of ['活跃天数 3 天', '最长连续 2 天', '最高一天 2.0K', '最常用的钟点 22:00']) assert.ok(off.includes(text), text);
+    // 只有一个月的数据时，图上也不写是哪天最高。
+    const month = made('2026-12-10', [['2026-12-01', 0, 0, 100], ['2026-12-06', 1, 1, 300]]);
+    assert.doesNotMatch(words(draw({}, {}, month)), /12 月 6 日/);
+  });
+
+  it('名字太长时先缩小再截断，不会压到占比', () => {
+    const own = made('2026-12-20', [['2026-12-05', 0, 0, 10], ['2026-12-05', 1, 1, 5]]);
+    own.models[0].name = 'claude-sonnet-5-6';
+    own.models[1].name = 'some-relay/very-long-model-name-with-suffix-20261001-thinking-high';
+    const svg = draw({}, {}, own);
+    assert.ok(svg.includes('font-size="28" font-weight="400" fill="[--ink]" text-anchor="start">claude-sonnet-5-6<'));
+    assert.match(svg, /font-size="20"[^>]*>some-relay\/very-long[^<]*…</);
+  });
+
+  it('默认不显示费用，打开后才有', () => {
+    assert.doesNotMatch(draw(), /\$|倍/);
+    assert.match(draw({}, { withCost: true }), /\$[\d,.]+[\s\S]*倍/);
+  });
+
+  it('筛了项目或模型时没有小时数据，改写活跃日均', () => {
+    const own = made('2026-12-20', [['2026-10-05', 0, 0, 1000], ['2026-12-05', 1, 1, 2000]], [['2026-10-05', 22, 0, 1000], ['2026-12-05', 22, 1, 2000]]);
+    assert.match(words(draw({}, {}, own)), /22:00/);
+    const filtered = words(draw({ filters: { ...none, project: 'D:/secret-proj' } }, {}, own));
+    assert.doesNotMatch(filtered, /22:00/);
+    assert.match(filtered, /活跃日均/);
+  });
+
+  it('只有一个月或一天的数据时画柱子，两个月以上画地层', () => {
+    assert.match(words(draw({}, { details: true }, made('2026-12-10', [['2026-12-01', 0, 0, 100], ['2026-12-06', 1, 1, 300]]))), /用量分布 峰值 12 月 6 日/);
+    const day = draw({}, { details: true }, made('2026-12-10', [['2026-12-10', 0, 0, 100]], [['2026-12-10', 9, 0, 100]]));
+    assert.match(words(day), /用量分布 峰值 09:00[\s\S]*00:00 23:00/);
+    assert.doesNotMatch(words(day), /到|活跃日均/);
+    assert.match(words(draw()), /月度地层 峰值/);
+  });
+
+  it('英文版不漏中文', () => {
     setLanguage('en');
     try {
-      const enData = new Data(sampleSnapshot(now, 210, 'UTC', 'en'));
-      const enSvg = drawAnnual({ from: 0, to: enData.today }, { withCost: true }, enData);
-      assert.doesNotMatch(enSvg, /[\u4e00-\u9fff]/);
-      assert.match(words(enSvg), /YEAR IN REVIEW/);
-      assert.match(words(enSvg), /Monthly strata/);
-      assert.match(words(enSvg), /Lead tool shift/);
+      const svg = draw({}, { withCost: true, details: true }, new Data(sampleSnapshot(now, 210, 'UTC', 'en')));
+      assert.doesNotMatch(svg, /[\u4e00-\u9fff]/);
+      for (const text of ['2026 YEAR IN REVIEW', 'Top tools', 'Top models', 'Other tools']) assert.ok(words(svg).includes(text), text);
     } finally { setLanguage('zh-CN'); }
-  });
-
-  it('14 个月跨年刻度不拥挤重叠，长工具名三段演变完整显示', () => {
-    const m14 = new Data({
-      base: '2025-11-01', now: Date.parse('2025-11-01T12:00Z') + 424 * 86_400_000, zone: 'UTC', sessions: [],
-      models: [{ name: 'm', forms: ['m'] }],
-      tools: ['copilot', 'dsh', 'antigravity'].map((id) => ({ id, name: id })),
-      projects: [{ kind: 'unknown', name: '', path: '', forms: 0 }],
-      rows: [
-        [0, 0, 500], [35, 0, 500], [70, 0, 500],
-        [105, 1, 600], [140, 1, 600], [175, 1, 600],
-        [210, 2, 700], [250, 2, 700], [300, 2, 700], [350, 2, 700], [400, 2, 700]
-      ].map(([day, tool, n]) => [day, tool, 0, 0, -1, n, 0, 0, 0, 1, 2]),
-      hours: []
-    });
-    for (const lang of ['zh-CN', 'en']) {
-      setLanguage(lang);
-      const svg = drawAnnual({ from: 0, to: 424 }, {}, m14);
-      const xs = [...svg.matchAll(/<text x="([^"]+)" y="902"[^>]*>[^<]+<\/text>/g)].map((m) => Number(m[1]));
-      assert.ok(xs.length >= 2, lang);
-      for (let i = 1; i < xs.length; i++) assert.ok(xs[i] - xs[i - 1] >= 95, `${lang} tick gap too small: ${xs[i] - xs[i - 1]}`);
-      for (const name of ['GitHub Copilot CLI', 'DeepSeek Harness', 'Antigravity']) assert.ok(svg.includes(name), `${lang} truncated ${name}`);
-    }
-    setLanguage('zh-CN');
-  });
-
-  it('同年头部不重复年份，跨年头部和峰值日期带年份，演变文案区分空档月', () => {
-    const sameYear = drawAnnual({ from: 0, to: data.today }, {}, data);
-    assert.match(words(sameYear), /5 月 28 日 到 12 月 23 日/);
-    assert.doesNotMatch(words(sameYear), /2026 年 5 月 28 日 到 2026 年 12 月 23 日/);
-
-    const twoEras = multiMonth('2026-06-01', 120, [[0, 0, 500], [35, 0, 500], [70, 1, 600], [100, 1, 600]]);
-    assert.match(words(drawAnnual({ from: 0, to: 119 }, {}, twoEras)), /6–7 月 Claude Code/);
-
-    const cross = multiMonth('2025-10-01', 180, [[0, 2, 500], [40, 2, 500], [70, 0, 600], [160, 0, 900]]);
-    const crossSvg = drawAnnual({ from: 0, to: 179 }, {}, cross);
-    assert.match(words(crossSvg), /2025 年 10 月 1 日 到 2026 年 3 月 29 日/);
-    assert.match(words(crossSvg), /2026 年 3 月 10 日/);
-
-    const withGap = multiMonth('2026-01-01', 80, [[0, 0, 100], [70, 0, 200]]);
-    assert.match(annualFacts(withGap, { from: 0, to: 79, filters: none }, {}, false).evolution.text, /领跑全部 2 个活跃月/);
-    setLanguage('en');
-    assert.match(annualFacts(withGap, { from: 0, to: 79, filters: none }, {}, false).evolution.text, /led all 2 active months/);
-    const contiguous = multiMonth('2026-01-01', 80, [[0, 0, 100], [35, 0, 150], [70, 0, 200]]);
-    assert.match(annualFacts(contiguous, { from: 0, to: 79, filters: none }, {}, false).evolution.text, /led all 3 months/);
-    setLanguage('zh-CN');
-    assert.match(annualFacts(contiguous, { from: 0, to: 79, filters: none }, {}, false).evolution.text, /连续 3 个月位居第一/);
-  });
-
-  it('单日不显示多余的活跃日均，且 SVG 不依赖 --track 变量', () => {
-    const singleDay = drawAnnual({ from: data.today, to: data.today }, {}, data);
-    assert.doesNotMatch(words(singleDay), /活跃日均/);
-    setLanguage('en');
-    assert.doesNotMatch(words(drawAnnual({ from: data.today, to: data.today }, {}, data)), /\/ active day/);
-    setLanguage('zh-CN');
-
-    const strictColor = (name) => {
-      if (name === '--track') throw new Error('unexpected --track');
-      return '#123456';
-    };
-    const svg = drawAnnual({ from: 0, to: data.today }, { colorOf: strictColor }, data);
-    assert.doesNotMatch(svg, /fill=""/);
   });
 });

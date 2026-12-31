@@ -11,6 +11,8 @@ export class FakeLogs {
     this.prices = { opus: 2, sonnet: 1, gpt: 1, flash: 1 };
     this.next = 1;
     this.reverse = false;
+    /** 这些来源的日志里没有会话编号，比如 Cursor。 */
+    this.anonymous = [];
   }
 
   /** 在某个会话里产生一条回复。 */
@@ -53,7 +55,7 @@ export class FakeLogs {
   }
 
   day(day) {
-    return this.group([...this.replies()].filter((r) => r.day === day), ['client', 'session', 'model'])
+    return this.group([...this.replies()].filter((r) => r.day === day).map((r) => (this.anonymous.includes(r.client) ? { ...r, session: '' } : r)), ['client', 'session', 'model'])
       .map((e) => ({ client: e.client, sessionId: e.session, model: e.model, input: e.input, output: e.output, reasoning: e.reasoning, cacheRead: 0, cacheWrite: 0, cost: e.cost, messageCount: e.n }));
   }
 

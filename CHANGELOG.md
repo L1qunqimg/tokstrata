@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.3.1
+
+A year in review for the share card, plus fixes for how usage is kept when logs disappear and for damaged logs.
+
+**Added**
+
+- Year in review, a second layout for the share card: monthly strata, your top tools and top models, active days, longest streak and busiest day. It always covers a whole year, whatever range is selected. In January it opens on last year, and you can switch when there is more than one year of data. It shows model names, but never project names, session titles or prompts. Exact dates and shares under the main numbers are off by default, like cost.
+
+**Fixed**
+
+- For tools whose logs have no session ID, such as Cursor, usage that disappeared and came back within the same hour was counted twice. New usage in that hour may now be counted low instead.
+- Syncing from the command line while the app was writing could fail at once with "database is locked". It now waits.
+- Importing data saved by a newer version could stop your older days from being recounted.
+- Importing now also fills in a missing project or main session when the session already has a title.
+- One damaged line, an empty title or an invalid time in a log could hide a session title or break its turn details.
+- Settings and backups are written to a temporary file first, so an interruption cannot leave half a file.
+- Text in exported CSV files that starts with spaces or a line break followed by a formula is no longer run by Excel.
+
+### 中文
+
+战报新增年度总结，另外修正了日志消失后怎么保住用量、日志损坏时怎么读等一批问题。
+
+**新增**
+
+- 战报多了“年度总结”版式：月度地层、主力工具、主力模型、活跃天数、最长连续和最高的一天。不管现在选的是哪段时间，都用整年的数据。一月里默认给去年的，数据不止一年时可以换年份。图上有模型名，没有项目名、会话标题和提问。几个主要数字下面的具体日期和占比，跟费用一样默认不显示。
+
+**修正**
+
+- 日志里没有会话编号的工具（比如 Cursor），用量消失后一小时内又回来，会算两次。现在不会了，代价是那个小时里的新用量可能少算。
+- 程序正在写数据库时用命令行同步，可能马上报“database is locked”。现在会等一会儿。
+- 导入新版本存的数据后，自己这边旧的日子可能不再重算。
+- 导入时，已经有标题的会话也会补上缺的项目和主会话。
+- 日志里有一行坏了、标题是空的或时间不对时，可能看不到会话标题或逐轮明细。
+- 设置和备份先写到临时文件再换过去，中途断掉也不会留下半个文件。
+- 导出的 CSV 里，前面带空格或换行的公式也不会被 Excel 执行了。
+
 ## 0.3.0
 
 New styles, a new chart and a share card, plus many fixes to the interface. How usage is counted has not changed.

@@ -1,7 +1,7 @@
 {
   "name": "tokstrata",
   "productName": "TokStrata",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local token usage dashboard for AI coding tools: timeline, limits, models, projects and sessions in one linked view.",
   "author": "L1qunqimg",
   "license": "MIT",
