@@ -94,6 +94,39 @@
     - `src/renderer/panels/session.js`、`settings.js`、`card.js`、`app.js`：`dialog.dataset.panel` 隔离弹窗 `change` 事件，避免战报或会话抽屉的控件误触发设置保存；`localStorage` 读取加 `try/catch`；`keepFocus` 对 `document.activeElement` 判空；`session.js` 容忍无效轮次时间戳。
     - `src/renderer/panels/card.js`：转义 `t('unit.tokens')`，图标读取增加 `response.ok` 与异常兜底，`toPng` 按 SVG 固有宽高输出以同时支持标准版式（`1080×1350`）与年度总结版式（`1080×1440`）。
 
+## 二轮重审发现与修复
+
+一轮完成后进行了逐行 diff 复审与极端边界探测，额外确认并修复以下问题（全部先补失败回归测试，再最小修复通过）：
+
+1. **Windows 盘符大小写导致 `importData` 同目录检测绕过**
+   - 位置：`src/core/import.js`（`sameDir`）。
+   - 根因：Windows 上 `realpathSync('d:\\...')` 与 `realpathSync('D:\\...')` 保留调用方传入的盘符大小写，直接 `===` 比较会返回 `false`。
+   - 修复：Windows 平台下改用大小写不敏感比较。
+2. **`mergeHours` 遇到 `0 token` 但非 `0 cost` 的旧数据时可能除零或产生 `NaN`/`Infinity`**
+   - 位置：`src/core/history.js`（`mergeHours` 内 `price()`）。
+   - 修复：对 `delta === 0` 和 `row.tokens <= 0` 显式保护，仅接受有限非负单价，否则回退 `0`。
+3. **`projectOf` 未处理 Windows 长路径前缀、`file://localhost/` 与带末尾斜杠的 `home`**
+   - 位置：`src/core/normalize.js`（`projectOf`）。
+   - 修复：剥离 `file://localhost/`、`\\?\`（归一化后的 `//?/`）以及 `home` 末尾斜杠，确保 `D:\项目`、`\\?\D:\项目`、`file://localhost/D:/%E9%A1%B9%E7%9B%AE` 统一归并。
+4. **`antigravityTurns` 未校验 `tool_calls` 为数组及元素判空**
+   - 位置：`src/core/turns/antigravity.js`。
+   - 修复：增加 `Array.isArray(row.tool_calls)` 与 `call?.name` 校验。
+5. **主进程设置变更与导出文件名兜底加固**
+   - 位置：`src/main/index.js`。
+   - 修复：`safeName(name, fallback)` 处理空串/`.`/`..`；`settings` 回调与定时器的 `refreshQuotas()` 增加 `.catch(() => {})`；切换风格或主题时同步 `window.setBackgroundColor(...)`。
+6. **`turns.nth` / `turns.detail` 空时间戳多余逗号**
+   - 位置：`src/shared/i18n/zh-CN.js`、`src/shared/i18n/en.js`。
+   - 修复：当 `time` 为空时不再留下前导或尾随逗号。
+7. **`cardSvg` 变量替换误伤未知工具名中的字面 `var(--bg)`**
+   - 位置：`src/renderer/panels/card.js`（`resolveVars`）。
+   - 修复：仅替换 `fill="..."` 和 `stroke="..."` 属性内的 `var(--...)`。
+8. **年度总结战报二轮视觉与文案精修**
+   - 同年区间头部去掉重复年份（`6 月 4 日 到 12 月 30 日`），跨年区间与峰值日期保留年份。
+   - 中文演变区间去冗余空格与重复“月”字（`6–7 月 Claude Code`）；单主力工具区分连续满月（`连续 N 个月位居第一`）与中间存在空档月（`领跑全部 N 个活跃月`）。
+   - 14 个月以上跨年刻度按 `crossYear ? 8 : 12` 稀疏化并避让末尾，实测相邻刻度间距 ≥ 95px 不重叠。
+   - 长工具名三段演变改用 CJK/ASCII 视觉宽度估算（`visualLen` / `clipVisual`）自适应字号，确保 `GitHub Copilot CLI → DeepSeek Harness → Antigravity` 完整显示不截断。
+   - 单日区间省略冗余的“活跃日均”；条形图底轨改用具体色值 `var(--line)`（`opacity=".45"`），去除对 `--track` 的依赖；网格线调整为 `50%` 与 `100%` 虚线并与峰值圆点对齐。
+
 ## 暂缓建议（架构权衡与观察）
 
 - **`grok-build.js` 中 `dayOf()` 使用 UTC 日期去重**：当 Cursor 官方缓存与 Grok Build 日志同时跨越本地午夜时，按 UTC 切分可能导致边缘小时的归属差异。因需要同步评估 `tokscale` 自身的时区匹配逻辑，本轮未改动既有策略。
@@ -104,13 +137,17 @@
 
 ## 验证证据
 
-- 回归测试（TDD 红阶段）：新增 `tests/audit.test.js` 共 21 项用例，修复前精准捕获 19 项失败。
-- 全量单元测试（含 Task A 审计修复 + Task B 年度总结战报与 i18n/样式/对比度测试）：
+- 回归测试（TDD 红阶段）：
+  - 一轮：`tests/audit.test.js` 新增 21 项用例，修复前精准捕获 19 项失败。
+  - 二轮：`tests/audit.test.js` 与 `tests/looks.test.js` 新增 9 项用例，修复前全部捕获失败。
+- 全量单元测试（含两轮审计修复 + 年度总结战报与 i18n/样式/对比度测试）：
   - 命令：`npm test`（在 `d:\tokenview\tokstrata-wrap-2026` 下执行）
-  - 结果：`tests 271`，`suites 54`，`pass 271`，`fail 0`，`skipped 0`（耗时约 13.1 秒）。
-- 高轮次随机模拟：
+  - 结果：`tests 280`，`suites 55`，`pass 280`，`fail 0`，`skipped 0`（耗时约 13.1 秒）。
+- 高轮次随机模拟（二轮修复后重跑）：
   - 命令：`$env:ROUNDS='1000'; node --test tests/simulation.test.js`
-  - 结果：`pass 2`，`fail 0`（随机模拟 184.2 秒，随机导入 12.8 秒，总耗时 197.2 秒）。
-- 浏览器视觉复核（`npm run demo`，端口 `4174`，视口 `1440×900`）：
-  - 覆盖全部 12 组组合：`slate` / `core` / `ink` × `light` / `dark` × `zh-CN` / `en`，控制台 0 报错。
-  - 核对主界面、标准战报（`1080×1350`）、年度总结（`1080×1440`，含/不含费用及单日回退），并对年度总结字号与留白完成二次微调和复核截图。
+  - 结果：`pass 2`，`fail 0`（随机模拟 65.9 秒，随机导入 13.2 秒，总耗时 79.4 秒）。
+- 浏览器视觉复核与真实 PNG 导出校验（`npm run demo`，端口 `4174`，视口 `1440×900`）：
+  - 覆盖全部 12 组组合（`slate` / `core` / `ink` × `light` / `dark` × `zh-CN` / `en`），控制台 0 报错；二轮复核了 `slate/dark/zh-CN`（含/不含费用及单日 `today`）、`core/light/zh-CN`、`core/dark/en`、`ink/light/en`、`ink/dark/zh-CN`、`slate/light/en`。
+  - 通过页面“保存图片”实际导出的 PNG 文件已做二进制文件头与尺寸核验，并直接读图复核：
+    - `tokstrata-2026-06-04-2026-12-30.png`：`89 50 4e 47 0d 0a 1a 0a`，`1080×1350`，`255,532` 字节。
+    - `tokstrata-annual-2026.png`：`89 50 4e 47 0d 0a 1a 0a`，`1080×1440`，`244,405` 字节。
